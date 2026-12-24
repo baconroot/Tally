@@ -191,20 +191,18 @@ export function AuthPage({ inviteToken, inviteOrgName, onSuccess }: AuthPageProp
 
       <div className="relative z-10 w-full max-w-[404px]">
         {/* Brand Header */}
-        <div className="mb-6 flex items-center justify-center gap-3.5">
-          <img
-            src="/icon-192.png"
-            alt="Tally"
-            className="h-[48px] w-[48px] shrink-0 drop-shadow-[0_8px_18px_rgba(244,162,22,0.26)]"
-          />
-          <div className="text-left">
-            <h1 className="text-[26px] leading-none font-bold tracking-[-0.028em] text-[var(--ink)]">
+        <div className="mb-6 flex flex-col items-center text-center">
+          <div className="flex items-center justify-center gap-2.5">
+            <img
+              src="/icon-192.png"
+              alt="Tally"
+              className="h-[42px] w-[42px] shrink-0 drop-shadow-[0_8px_18px_rgba(244,162,22,0.26)]"
+            />
+            <h1 className="text-[30px] leading-none font-bold tracking-[-0.03em] text-[#F2AE24] dark:text-[#FEC41E]">
               Tally
             </h1>
-            <p className="mt-1.5 text-[13px] leading-none text-[var(--ink-2)]">
-              个人及多人共享记账本
-            </p>
           </div>
+          <p className="mt-2 text-[13px] text-[var(--ink-2)]">个人及多人共享记账本</p>
         </div>
 
         <div className="rounded-[24px] border border-black/[0.06] bg-[var(--surface)] p-6 shadow-[0_24px_60px_-16px_rgba(15,23,42,0.10),0_4px_16px_-4px_rgba(15,23,42,0.05)] sm:p-7 dark:border-white/[0.08] dark:shadow-[0_24px_60px_rgba(0,0,0,0.45)]">
