@@ -5,11 +5,13 @@ export const registerSchema = z.object({
   password: z.string().min(6, '密码至少 6 位').max(100),
   name: z.string().trim().min(1, '请输入昵称').max(40),
   inviteToken: z.string().trim().optional(),
+  turnstileToken: z.string().trim().optional(),
 });
 
 export const loginSchema = z.object({
   email: z.string().trim().email('请输入有效邮箱地址'),
   password: z.string().min(1, '请输入密码'),
+  turnstileToken: z.string().trim().optional(),
 });
 
 export const createOrgSchema = z.object({

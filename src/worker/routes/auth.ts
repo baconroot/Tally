@@ -15,14 +15,33 @@ import {
 import { generateId, hashPassword, verifyPassword } from '../lib/crypto';
 import { ensurePersonalSpace, listUserOrganizations } from '../lib/orgBootstrap';
 import { broadcastOrgEvent, writeAuditLog } from '../lib/realtime';
+import { isTurnstileEnabled, verifyTurnstileToken } from '../lib/turnstile';
 
 const authRoutes = new Hono<{ Bindings: Env; Variables: AppVariables }>();
+
+// Public auth config (exposes non-secret Turnstile site key when enabled)
+authRoutes.get('/config', (c) => {
+  const enabled = isTurnstileEnabled(c.env);
+  return c.json({
+    turnstileEnabled: enabled,
+    turnstileSiteKey: enabled ? c.env.TURNSTILE_SITE_KEY!.trim() : null,
+  });
+});
 
 authRoutes.post('/register', async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = registerSchema.safeParse(body);
   if (!parsed.success) {
     return c.json({ error: parsed.error.issues[0]?.message || '参数无效' }, 400);
+  }
+
+  const check = await verifyTurnstileToken(
+    c.env,
+    parsed.data.turnstileToken,
+    c.req.header('CF-Connecting-IP')
+  );
+  if (!check.ok) {
+    return c.json({ error: check.error }, 400);
   }
 
   const email = parsed.data.email.toLowerCase();
@@ -117,6 +136,15 @@ authRoutes.post('/login', async (c) => {
   const parsed = loginSchema.safeParse(body);
   if (!parsed.success) {
     return c.json({ error: parsed.error.issues[0]?.message || '参数无效' }, 400);
+  }
+
+  const check = await verifyTurnstileToken(
+    c.env,
+    parsed.data.turnstileToken,
+    c.req.header('CF-Connecting-IP')
+  );
+  if (!check.ok) {
+    return c.json({ error: check.error }, 400);
   }
 
   const email = parsed.data.email.toLowerCase();

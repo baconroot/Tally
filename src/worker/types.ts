@@ -6,6 +6,8 @@ export interface Env {
   RECEIPTS_R2?: R2Bucket;
   ORG_SYNC_ROOM: DurableObjectNamespace;
   ASSETS?: Fetcher;
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
 }
 
 export interface AppVariables {

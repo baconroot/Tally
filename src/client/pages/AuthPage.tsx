@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   CheckOne,
   Lock,
@@ -12,6 +13,7 @@ import { api } from '@client/lib/api';
 import { useAuth } from '@client/contexts/AuthContext';
 import { useOrg } from '@client/contexts/OrgContext';
 import { useToast } from '@client/components/Toast';
+import { TurnstileWidget } from '@client/components/TurnstileWidget';
 
 interface AuthPageProps {
   inviteToken?: string | null;
@@ -30,12 +32,44 @@ export function AuthPage({ inviteToken, inviteOrgName, onSuccess }: AuthPageProp
   const [name, setName] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetNonce, setTurnstileResetNonce] = useState(0);
+
+  const { data: authConfig } = useQuery<{
+    turnstileEnabled: boolean;
+    turnstileSiteKey: string | null;
+  }>({
+    queryKey: ['auth', 'config'],
+    queryFn: () => api.get('/api/auth/config'),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+
+  const turnstileSiteKey = authConfig?.turnstileEnabled ? authConfig.turnstileSiteKey : null;
+
+  const switchMode = (next: 'login' | 'register') => {
+    setMode(next);
+    setTurnstileToken('');
+    setTurnstileResetNonce((n) => n + 1);
+  };
+
+  const handleTurnstileVerify = useCallback((token: string) => {
+    setTurnstileToken(token);
+  }, []);
+
+  const handleTurnstileExpire = useCallback(() => {
+    setTurnstileToken('');
+  }, []);
 
   const isRegister = mode === 'register';
   const passwordReady = password.length >= 6;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (turnstileSiteKey && !turnstileToken) {
+      toast('请先完成人机验证', 'error');
+      return;
+    }
     setLoading(true);
     try {
       if (isRegister) {
@@ -44,12 +78,17 @@ export function AuthPage({ inviteToken, inviteOrgName, onSuccess }: AuthPageProp
           password,
           name,
           inviteToken: inviteToken || undefined,
+          turnstileToken: turnstileToken || undefined,
         });
         await refetchAuth();
         if (res.activeOrgId) setActiveOrgId(res.activeOrgId);
         toast('欢迎使用 Tally', 'success');
       } else {
-        await api.post('/api/auth/login', { email, password });
+        await api.post('/api/auth/login', {
+          email,
+          password,
+          turnstileToken: turnstileToken || undefined,
+        });
         if (inviteToken) {
           const joined = await api
             .post<{ orgId: string }>(`/api/invites/${inviteToken}/accept`)
@@ -64,6 +103,10 @@ export function AuthPage({ inviteToken, inviteOrgName, onSuccess }: AuthPageProp
       onSuccess?.();
     } catch (err) {
       toast((err as Error).message, 'error');
+      if (turnstileSiteKey) {
+        setTurnstileToken('');
+        setTurnstileResetNonce((n) => n + 1);
+      }
     } finally {
       setLoading(false);
     }
@@ -275,7 +318,7 @@ export function AuthPage({ inviteToken, inviteOrgName, onSuccess }: AuthPageProp
               />
               <button
                 type="button"
-                onClick={() => setMode('login')}
+                onClick={() => switchMode('login')}
                 className={`relative z-10 py-[7px] text-[13.5px] transition-colors duration-150 ${
                   !isRegister ? 'font-semibold text-[var(--ink)]' : 'font-medium text-[var(--ink-2)]'
                 }`}
@@ -284,7 +327,7 @@ export function AuthPage({ inviteToken, inviteOrgName, onSuccess }: AuthPageProp
               </button>
               <button
                 type="button"
-                onClick={() => setMode('register')}
+                onClick={() => switchMode('register')}
                 className={`relative z-10 py-[7px] text-[13.5px] transition-colors duration-150 ${
                   isRegister ? 'font-semibold text-[var(--ink)]' : 'font-medium text-[var(--ink-2)]'
                 }`}
@@ -390,9 +433,21 @@ export function AuthPage({ inviteToken, inviteOrgName, onSuccess }: AuthPageProp
                 </div>
               </div>
 
+              {turnstileSiteKey && (
+                <div className="pt-0.5">
+                  <TurnstileWidget
+                    siteKey={turnstileSiteKey}
+                    action={mode}
+                    resetNonce={turnstileResetNonce}
+                    onVerify={handleTurnstileVerify}
+                    onExpire={handleTurnstileExpire}
+                  />
+                </div>
+              )}
+
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || Boolean(turnstileSiteKey && !turnstileToken)}
                 className="pressable mt-2 flex h-[46px] w-full items-center justify-center gap-2 rounded-[12px] bg-[#F2AE24] text-[15px] font-semibold text-[#FFFDF7] transition-colors duration-150 hover:bg-[#E7A31A] disabled:opacity-45"
               >
                 {loading && (
@@ -426,7 +481,7 @@ export function AuthPage({ inviteToken, inviteOrgName, onSuccess }: AuthPageProp
               {isRegister ? '已有账号？' : '还没有账号？'}
               <button
                 type="button"
-                onClick={() => setMode(isRegister ? 'login' : 'register')}
+                onClick={() => switchMode(isRegister ? 'login' : 'register')}
                 className="ml-1 font-medium text-[#D99100] hover:underline dark:text-[#FEC41E]"
               >
                 {isRegister ? '直接登录' : '免费注册'}
