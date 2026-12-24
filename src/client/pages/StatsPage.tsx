@@ -84,9 +84,64 @@ export function StatsPage() {
     toDisplayCents,
   } = useOrg();
 
-  const [mode, setMode] = useState<'month' | 'year'>('month');
-  const [month, setMonth] = useState(currentMonthStr());
-  const [year, setYear] = useState(currentMonthStr().slice(0, 4));
+  const [mode, setModeState] = useState<'month' | 'year'>(() => {
+    try {
+      return sessionStorage.getItem('tally_stats_mode') === 'year' ? 'year' : 'month';
+    } catch {
+      return 'month';
+    }
+  });
+  const setMode = (next: 'month' | 'year' | ((prev: 'month' | 'year') => 'month' | 'year')) => {
+    setModeState((prev) => {
+      const val = typeof next === 'function' ? next(prev) : next;
+      try {
+        sessionStorage.setItem('tally_stats_mode', val);
+      } catch {
+        // ignore
+      }
+      return val;
+    });
+  };
+  const [month, setMonthState] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem('tally_stats_month');
+      if (saved && /^\d{4}-\d{2}$/.test(saved)) return saved;
+    } catch {
+      // ignore
+    }
+    return currentMonthStr();
+  });
+  const setMonth = (next: string | ((prev: string) => string)) => {
+    setMonthState((prev) => {
+      const val = typeof next === 'function' ? next(prev) : next;
+      try {
+        sessionStorage.setItem('tally_stats_month', val);
+      } catch {
+        // ignore
+      }
+      return val;
+    });
+  };
+  const [year, setYearState] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem('tally_stats_year');
+      if (saved && /^\d{4}$/.test(saved)) return saved;
+    } catch {
+      // ignore
+    }
+    return currentMonthStr().slice(0, 4);
+  });
+  const setYear = (next: string | ((prev: string) => string)) => {
+    setYearState((prev) => {
+      const val = typeof next === 'function' ? next(prev) : next;
+      try {
+        sessionStorage.setItem('tally_stats_year', val);
+      } catch {
+        // ignore
+      }
+      return val;
+    });
+  };
   const [showColorNet, setShowColorNet] = useState(true);
   const [orgBreakdownTab, setOrgBreakdownTab] = useState<'member' | 'currency'>(
     isPersonal ? 'currency' : 'member'

@@ -214,10 +214,12 @@ function parseBillCsv(text: string, defaultCurrency: string): ParsedCsvRow[] {
 
 export function SettingsPage({
   initialSection,
+  onSectionChange,
   onNavigate,
   onUseTemplate,
 }: {
   initialSection?: string;
+  onSectionChange?: (section: string) => void;
   onNavigate: (tab: NavTab, sub?: AssetsTab) => void;
   onUseTemplate: (tpl: TxTemplate) => void;
 }) {
@@ -245,9 +247,17 @@ export function SettingsPage({
   const queryClient = useQueryClient();
 
   const [activeSection, setActiveSection] = useState<SettingsSection>(
-    (initialSection as SettingsSection) || 'reimburse'
+    initialSection && initialSection in SECTION_TITLES
+      ? (initialSection as SettingsSection)
+      : 'reimburse'
   );
-  const [mobileDetailOpen, setMobileDetailOpen] = useState(Boolean(initialSection));
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(() => {
+    try {
+      return sessionStorage.getItem('tally_settings_mobile_detail') === '1';
+    } catch {
+      return Boolean(initialSection);
+    }
+  });
   const [recDateModalOpen, setRecDateModalOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [groupModalOpen, setGroupModalOpen] = useState(false);
@@ -255,9 +265,15 @@ export function SettingsPage({
   useEffect(() => {
     if (initialSection && initialSection in SECTION_TITLES) {
       setActiveSection(initialSection as SettingsSection);
-      setMobileDetailOpen(true);
     }
   }, [initialSection]);
+
+  useEffect(() => {
+    if (isPersonal && activeSection === 'members') {
+      setActiveSection('org');
+      onSectionChange?.('org');
+    }
+  }, [isPersonal, activeSection, onSectionChange]);
 
   const isOwner = org?.role === 'owner';
   const isAdmin = org?.role === 'owner' || org?.role === 'admin';
@@ -397,6 +413,12 @@ export function SettingsPage({
   const openSection = (next: SettingsSection) => {
     setActiveSection(next);
     setMobileDetailOpen(true);
+    onSectionChange?.(next);
+    try {
+      sessionStorage.setItem('tally_settings_mobile_detail', '1');
+    } catch {
+      // ignore
+    }
   };
 
   const handleSaveOrg = async (e: React.FormEvent) => {
@@ -2144,7 +2166,14 @@ export function SettingsPage({
           <div className="mb-3 flex items-center gap-2 md:hidden">
             <button
               type="button"
-              onClick={() => setMobileDetailOpen(false)}
+              onClick={() => {
+                setMobileDetailOpen(false);
+                try {
+                  sessionStorage.setItem('tally_settings_mobile_detail', '0');
+                } catch {
+                  // ignore
+                }
+              }}
               className="pressable flex items-center gap-0.5 text-[14px] font-medium text-[var(--accent)]"
             >
               <Left theme="outline" size="16" strokeWidth={3.6} />

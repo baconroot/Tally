@@ -100,7 +100,26 @@ export function LedgerPage({
   const { toast } = useToast();
   const { prefs: reimbursePrefs } = useReimbursePrefs();
 
-  const [month, setMonth] = useState(currentMonthStr());
+  const [month, setMonthState] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem('tally_ledger_month');
+      if (saved && /^\d{4}-\d{2}$/.test(saved)) return saved;
+    } catch {
+      // ignore
+    }
+    return currentMonthStr();
+  });
+  const setMonth = (next: string | ((prev: string) => string)) => {
+    setMonthState((prev) => {
+      const val = typeof next === 'function' ? next(prev) : next;
+      try {
+        sessionStorage.setItem('tally_ledger_month', val);
+      } catch {
+        // ignore
+      }
+      return val;
+    });
+  };
   const [showMobileCalendar, setShowMobileCalendar] = useState(false);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [showFilters, setShowFilters] = useState(false);

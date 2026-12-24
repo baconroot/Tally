@@ -32,14 +32,75 @@ function getInviteTokenFromUrl(): string | null {
   return match ? decodeURIComponent(match[1]) : null;
 }
 
+const VALID_TABS: NavTab[] = ['ledger', 'assets', 'spaces', 'stats', 'settings'];
+const VALID_ASSETS_TABS: AssetsTab[] = ['accounts', 'reimburse', 'split'];
+
+function readStoredTab(): NavTab {
+  try {
+    const v = localStorage.getItem('tally_active_tab') as NavTab | null;
+    if (v && VALID_TABS.includes(v)) return v;
+  } catch {
+    // ignore
+  }
+  return 'ledger';
+}
+
+function readStoredAssetsSubTab(): AssetsTab {
+  try {
+    const v = localStorage.getItem('tally_assets_subtab') as AssetsTab | null;
+    if (v && VALID_ASSETS_TABS.includes(v)) return v;
+  } catch {
+    // ignore
+  }
+  return 'accounts';
+}
+
+function readStoredSettingsSection(): string | undefined {
+  try {
+    return localStorage.getItem('tally_settings_section') || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function AppRouter() {
   const { user, isLoading } = useAuth();
   const { org } = useOrg();
 
   const [inviteToken, setInviteToken] = useState<string | null>(() => getInviteTokenFromUrl());
-  const [activeTab, setActiveTab] = useState<NavTab>('ledger');
-  const [assetsSubTab, setAssetsSubTab] = useState<AssetsTab>('accounts');
-  const [settingsSection, setSettingsSection] = useState<string | undefined>(undefined);
+  const [activeTab, setActiveTabState] = useState<NavTab>(readStoredTab);
+  const [assetsSubTab, setAssetsSubTabState] = useState<AssetsTab>(readStoredAssetsSubTab);
+  const [settingsSection, setSettingsSectionState] = useState<string | undefined>(
+    readStoredSettingsSection
+  );
+
+  const setActiveTab = (tab: NavTab) => {
+    setActiveTabState(tab);
+    try {
+      localStorage.setItem('tally_active_tab', tab);
+    } catch {
+      // ignore
+    }
+  };
+
+  const setAssetsSubTab = (sub: AssetsTab) => {
+    setAssetsSubTabState(sub);
+    try {
+      localStorage.setItem('tally_assets_subtab', sub);
+    } catch {
+      // ignore
+    }
+  };
+
+  const setSettingsSection = (sec: string | undefined) => {
+    setSettingsSectionState(sec);
+    try {
+      if (sec) localStorage.setItem('tally_settings_section', sec);
+      else localStorage.removeItem('tally_settings_section');
+    } catch {
+      // ignore
+    }
+  };
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [refundTargetTx, setRefundTargetTx] = useState<Transaction | null>(null);
@@ -106,6 +167,11 @@ function AppRouter() {
       setAssetsSubTab(sub);
     } else if (tab === 'settings' && sub) {
       setSettingsSection(sub);
+      try {
+        sessionStorage.setItem('tally_settings_mobile_detail', '1');
+      } catch {
+        // ignore
+      }
     }
     setActiveTab(tab);
   };
@@ -166,6 +232,7 @@ function AppRouter() {
           {activeTab === 'settings' && (
             <SettingsPage
               initialSection={settingsSection}
+              onSectionChange={setSettingsSection}
               onNavigate={navigateTo}
               onUseTemplate={openWithTemplate}
             />

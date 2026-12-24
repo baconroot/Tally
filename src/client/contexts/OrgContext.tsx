@@ -112,47 +112,105 @@ const OrgContext = createContext<OrgContextValue>({
 });
 
 const ACTIVE_ORG_KEY = 'cocost_active_org';
+const ACTIVE_LEDGER_PREFIX = 'tally_active_ledger:';
+const DISPLAY_CUR_PREFIX = 'tally_display_cur:';
+
+function readStorage(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, val: string | null) {
+  try {
+    if (val === null || val === '') localStorage.removeItem(key);
+    else localStorage.setItem(key, val);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function OrgProvider({ children }: { children: React.ReactNode }) {
-  const { user, organizations, refetchAuth } = useAuth();
+  const { user, organizations, isLoading: authLoading, refetchAuth } = useAuth();
   const { toast } = useToast();
 
   const [activeOrgId, setActiveOrgIdState] = useState<string | null>(() =>
-    localStorage.getItem(ACTIVE_ORG_KEY)
+    readStorage(ACTIVE_ORG_KEY)
   );
-  const [activeLedgerId, setActiveLedgerId] = useState<string>('');
-  const [displayCurrencyOverride, setDisplayCurrencyOverride] = useState<string | null>(null);
+  const [activeLedgerId, setActiveLedgerIdState] = useState<string>(() => {
+    const savedOrg = readStorage(ACTIVE_ORG_KEY);
+    return savedOrg ? readStorage(`${ACTIVE_LEDGER_PREFIX}${savedOrg}`) || '' : '';
+  });
+  const [displayCurrencyOverride, setDisplayCurrencyOverrideState] = useState<string | null>(() => {
+    const savedOrg = readStorage(ACTIVE_ORG_KEY);
+    return savedOrg ? readStorage(`${DISPLAY_CUR_PREFIX}${savedOrg}`) : null;
+  });
 
   useEffect(() => {
+    // Never wipe saved activeOrgId while /api/auth/me is still loading on page refresh!
+    if (authLoading) return;
+
     if (!user || organizations.length === 0) {
       setActiveOrgIdState(null);
       return;
     }
-    const exists = organizations.some((o) => o.id === activeOrgId);
-    if (!exists) {
-      const nextId = organizations[0].id;
-      setActiveOrgIdState(nextId);
-      localStorage.setItem(ACTIVE_ORG_KEY, nextId);
+
+    const candidate = activeOrgId || readStorage(ACTIVE_ORG_KEY);
+    if (candidate && organizations.some((o) => o.id === candidate)) {
+      if (candidate !== activeOrgId) {
+        setActiveOrgIdState(candidate);
+      }
+      writeStorage(ACTIVE_ORG_KEY, candidate);
+      return;
     }
-  }, [user, organizations, activeOrgId]);
+
+    // Fallback only if saved org does not exist (e.g. first login or group deleted/left)
+    const nextId = organizations[0].id;
+    setActiveOrgIdState(nextId);
+    setActiveLedgerIdState(readStorage(`${ACTIVE_LEDGER_PREFIX}${nextId}`) || '');
+    setDisplayCurrencyOverrideState(readStorage(`${DISPLAY_CUR_PREFIX}${nextId}`));
+    writeStorage(ACTIVE_ORG_KEY, nextId);
+  }, [authLoading, user, organizations, activeOrgId]);
 
   const setActiveOrgId = (id: string) => {
     setActiveOrgIdState(id);
-    setActiveLedgerId('');
-    setDisplayCurrencyOverride(null);
-    localStorage.setItem(ACTIVE_ORG_KEY, id);
+    setActiveLedgerIdState(readStorage(`${ACTIVE_LEDGER_PREFIX}${id}`) || '');
+    setDisplayCurrencyOverrideState(readStorage(`${DISPLAY_CUR_PREFIX}${id}`));
+    writeStorage(ACTIVE_ORG_KEY, id);
   };
+
+  const setActiveLedgerId = (id: string) => {
+    setActiveLedgerIdState(id);
+    if (activeOrgId) {
+      writeStorage(`${ACTIVE_LEDGER_PREFIX}${activeOrgId}`, id);
+    }
+  };
+
+  const orgConfirmed = Boolean(
+    user && activeOrgId && organizations.some((o) => o.id === activeOrgId)
+  );
 
   const { data, isLoading, error: bootstrapError, refetch } = useQuery<OrgBootstrapData>({
     queryKey: ['bootstrap', activeOrgId],
     queryFn: () => api.get<OrgBootstrapData>(`/api/orgs/${activeOrgId}/bootstrap`),
-    enabled: Boolean(user && activeOrgId),
+    enabled: orgConfirmed,
     staleTime: 15_000,
     retry: (count, err) => {
       if (err instanceof ApiError && (err.status === 403 || err.status === 404)) return false;
       return count < 1;
     },
   });
+
+  // Reset saved ledger if it no longer exists in this org
+  useEffect(() => {
+    if (!data || !activeLedgerId) return;
+    const exists = data.ledgers.some((l) => l.id === activeLedgerId && !l.is_archived);
+    if (!exists) {
+      setActiveLedgerId('');
+    }
+  }, [data, activeLedgerId]);
 
   // If the current org was deleted or user was removed, refresh org list so we switch cleanly
   useEffect(() => {
@@ -162,7 +220,7 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
   }, [bootstrapError, refetchAuth]);
 
   const { connected: wsConnected, onlineUsers } = useOrgRealtime(
-    activeOrgId,
+    orgConfirmed ? activeOrgId : null,
     user?.id ?? null,
     (summary) => toast(summary, 'sync')
   );
@@ -183,8 +241,13 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
         activeLedgerId,
         setActiveLedgerId,
         displayCurrency,
-        setDisplayCurrency: (code) =>
-          setDisplayCurrencyOverride(code === baseCurrency ? null : code),
+        setDisplayCurrency: (code) => {
+          const next = code === baseCurrency ? null : code;
+          setDisplayCurrencyOverrideState(next);
+          if (activeOrgId) {
+            writeStorage(`${DISPLAY_CUR_PREFIX}${activeOrgId}`, next);
+          }
+        },
         org: data?.organization ?? null,
         isPersonal: data?.organization?.kind === 'personal',
         members: data?.members ?? [],

@@ -42,7 +42,21 @@ export function SpacesPage({ onEnterLedger }: { onEnterLedger: () => void }) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
-  const [mobileTab, setMobileTab] = useState<'groups' | 'friends'>('groups');
+  const [mobileTab, setMobileTabState] = useState<'groups' | 'friends'>(() => {
+    try {
+      return sessionStorage.getItem('tally_spaces_tab') === 'friends' ? 'friends' : 'groups';
+    } catch {
+      return 'groups';
+    }
+  });
+  const setMobileTab = (next: 'groups' | 'friends') => {
+    setMobileTabState(next);
+    try {
+      sessionStorage.setItem('tally_spaces_tab', next);
+    } catch {
+      // ignore
+    }
+  };
   const [searchQuery, setSearchQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<UserSearchResult[] | null>(null);

@@ -42,6 +42,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = async () => {
     await api.post('/api/auth/logout').catch(() => undefined);
+    try {
+      localStorage.removeItem('cocost_active_org');
+      localStorage.removeItem('tally_active_tab');
+      localStorage.removeItem('tally_assets_subtab');
+      localStorage.removeItem('tally_settings_section');
+    } catch {
+      // ignore storage errors
+    }
     queryClient.clear();
     queryClient.setQueryData(['auth', 'me'], null);
   };
