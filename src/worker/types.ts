@@ -8,6 +8,8 @@ export interface Env {
   ASSETS?: Fetcher;
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SECRET_KEY?: string;
+  RESEND_API_KEY?: string;
+  RESEND_FROM_EMAIL?: string;
 }
 
 export interface AppVariables {

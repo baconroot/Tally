@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://tally-book-daf.pages.dev"><strong>在线访问 → tally-book-daf.pages.dev</strong></a>
+  <a href="https://tally.baconroot.com"><strong>在线访问 → tally.baconroot.com</strong></a>
 </p>
 
 ---
@@ -45,7 +45,9 @@ npx wrangler login
 npx wrangler d1 create tally-db
 npx wrangler kv namespace create APP_KV
 
-# 2. 将返回的 D1 database_id 和 KV id 填入 wrangler.jsonc，同步表结构并部署 Worker
+# 2. 将返回的 D1 database_id 和 KV id 填入 wrangler.jsonc，按需配置 Turnstile / Resend 密钥并部署 Worker
+npx wrangler secret put TURNSTILE_SECRET_KEY   # 可选：启用 Cloudflare Turnstile 人机验证
+npx wrangler secret put RESEND_API_KEY         # 可选：启用 Resend 注册邮箱验证码
 npm run db:migrate:remote
 npm run deploy
 

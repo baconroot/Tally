@@ -49,6 +49,7 @@
     "crons": ["0 1 * * *"]
   },
   "vars": {
-    "TURNSTILE_SITE_KEY": "0x4AAAAAAG_V11P5CXj1p9Bo"
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAG_V11P5CXj1p9Bo",
+    "RESEND_FROM_EMAIL": "Tally <noreply@baconroot.com>"
   }
 }

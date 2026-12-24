@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   CheckOne,
@@ -30,14 +30,22 @@ export function AuthPage({ inviteToken, inviteOrgName, onSuccess }: AuthPageProp
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
+  const [verificationCode, setVerificationCode] = useState('');
+  const [sendingCode, setSendingCode] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+  const [codeSentEmail, setCodeSentEmail] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileResetNonce, setTurnstileResetNonce] = useState(0);
 
+  const emailInputRef = useRef<HTMLInputElement>(null);
+  const codeInputRef = useRef<HTMLInputElement>(null);
+
   const { data: authConfig } = useQuery<{
     turnstileEnabled: boolean;
     turnstileSiteKey: string | null;
+    emailVerificationEnabled: boolean;
   }>({
     queryKey: ['auth', 'config'],
     queryFn: () => api.get('/api/auth/config'),
@@ -46,9 +54,20 @@ export function AuthPage({ inviteToken, inviteOrgName, onSuccess }: AuthPageProp
   });
 
   const turnstileSiteKey = authConfig?.turnstileEnabled ? authConfig.turnstileSiteKey : null;
+  const emailVerificationEnabled = Boolean(authConfig?.emailVerificationEnabled);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldown]);
 
   const switchMode = (next: 'login' | 'register') => {
     setMode(next);
+    setVerificationCode('');
+    setCodeSentEmail('');
     setTurnstileToken('');
     setTurnstileResetNonce((n) => n + 1);
   };
@@ -63,10 +82,55 @@ export function AuthPage({ inviteToken, inviteOrgName, onSuccess }: AuthPageProp
 
   const isRegister = mode === 'register';
   const passwordReady = password.length >= 6;
+  const normalizedEmail = email.trim().toLowerCase();
+  const emailLooksValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail);
+  const registerNeedsEmailCode = isRegister && emailVerificationEnabled;
+  const codeReady = /^\d{6}$/.test(verificationCode.trim());
+
+  const handleSendCode = async () => {
+    if (!emailLooksValid) {
+      toast('请先输入有效的邮箱地址', 'error');
+      emailInputRef.current?.focus();
+      return;
+    }
+    if (turnstileSiteKey && !turnstileToken) {
+      toast('请先完成下方人机验证', 'error');
+      return;
+    }
+    setSendingCode(true);
+    try {
+      const res = await api.post<{ ok: boolean; cooldown?: number }>('/api/auth/send-code', {
+        email: normalizedEmail,
+        turnstileToken: turnstileToken || undefined,
+      });
+      setCooldown(res.cooldown ?? 60);
+      setCodeSentEmail(normalizedEmail);
+      toast('验证码已发送至邮箱，10 分钟内有效', 'success');
+      if (turnstileSiteKey) {
+        setTurnstileToken('');
+        setTurnstileResetNonce((n) => n + 1);
+      }
+      window.setTimeout(() => codeInputRef.current?.focus(), 60);
+    } catch (err) {
+      toast((err as Error).message, 'error');
+      if (turnstileSiteKey) {
+        setTurnstileToken('');
+        setTurnstileResetNonce((n) => n + 1);
+      }
+    } finally {
+      setSendingCode(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (turnstileSiteKey && !turnstileToken) {
+    if (registerNeedsEmailCode) {
+      if (!codeReady) {
+        toast('请输入 6 位邮箱验证码', 'error');
+        codeInputRef.current?.focus();
+        return;
+      }
+    } else if (turnstileSiteKey && !turnstileToken) {
       toast('请先完成人机验证', 'error');
       return;
     }
@@ -74,18 +138,19 @@ export function AuthPage({ inviteToken, inviteOrgName, onSuccess }: AuthPageProp
     try {
       if (isRegister) {
         const res = await api.post<{ activeOrgId?: string }>('/api/auth/register', {
-          email,
+          email: normalizedEmail,
           password,
           name,
+          verificationCode: registerNeedsEmailCode ? verificationCode.trim() : undefined,
           inviteToken: inviteToken || undefined,
-          turnstileToken: turnstileToken || undefined,
+          turnstileToken: !registerNeedsEmailCode ? turnstileToken || undefined : undefined,
         });
         await refetchAuth();
         if (res.activeOrgId) setActiveOrgId(res.activeOrgId);
         toast('欢迎使用 Tally', 'success');
       } else {
         await api.post('/api/auth/login', {
-          email,
+          email: normalizedEmail,
           password,
           turnstileToken: turnstileToken || undefined,
         });
@@ -103,7 +168,7 @@ export function AuthPage({ inviteToken, inviteOrgName, onSuccess }: AuthPageProp
       onSuccess?.();
     } catch (err) {
       toast((err as Error).message, 'error');
-      if (turnstileSiteKey) {
+      if (!registerNeedsEmailCode && turnstileSiteKey) {
         setTurnstileToken('');
         setTurnstileResetNonce((n) => n + 1);
       }
@@ -372,6 +437,7 @@ export function AuthPage({ inviteToken, inviteOrgName, onSuccess }: AuthPageProp
                 <div className="flex h-[46px] items-center gap-2.5 rounded-[12px] border border-transparent bg-[var(--surface-2)] px-3.5 transition-colors duration-150 focus-within:border-[#FEC41E] focus-within:bg-[var(--surface)] focus-within:ring-[3px] focus-within:ring-[#FEC41E]/22">
                   <Mail theme="outline" size="16" fill="var(--ink-3)" strokeWidth={3.2} />
                   <input
+                    ref={emailInputRef}
                     id="auth-email"
                     type="email"
                     required
@@ -385,6 +451,74 @@ export function AuthPage({ inviteToken, inviteOrgName, onSuccess }: AuthPageProp
                   />
                 </div>
               </div>
+
+              {registerNeedsEmailCode && (
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between">
+                    <label
+                      htmlFor="auth-code"
+                      className="text-[12.5px] font-medium text-[var(--ink-2)]"
+                    >
+                      邮箱验证码
+                    </label>
+                    {codeSentEmail && codeSentEmail === normalizedEmail && (
+                      <span className="text-[11.5px] text-[var(--ink-3)]">
+                        已发送至该邮箱
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="flex h-[46px] min-w-0 flex-1 items-center gap-2.5 rounded-[12px] border border-transparent bg-[var(--surface-2)] px-3.5 transition-colors duration-150 focus-within:border-[#FEC41E] focus-within:bg-[var(--surface)] focus-within:ring-[3px] focus-within:ring-[#FEC41E]/22">
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="var(--ink-3)"
+                        strokeWidth="1.9"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="shrink-0"
+                        aria-hidden="true"
+                      >
+                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                        <path d="m9 12 2 2 4-4" />
+                      </svg>
+                      <input
+                        ref={codeInputRef}
+                        id="auth-code"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        required
+                        maxLength={6}
+                        value={verificationCode}
+                        onChange={(e) =>
+                          setVerificationCode(e.target.value.replace(/\D/g, '').slice(0, 6))
+                        }
+                        placeholder="6 位验证码"
+                        className={`num min-w-0 flex-1 bg-transparent text-[14.5px] text-[var(--ink)] outline-none placeholder:font-normal placeholder:tracking-normal placeholder:text-[var(--ink-3)] ${
+                          verificationCode ? 'font-semibold tracking-[0.22em]' : ''
+                        }`}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={sendingCode || cooldown > 0}
+                      onClick={handleSendCode}
+                      className="pressable flex h-[46px] shrink-0 items-center justify-center rounded-[12px] bg-[#FFF4D6] px-3.5 text-[13px] font-semibold text-[#A86B00] transition-colors duration-150 hover:bg-[#FFE9B3] disabled:opacity-45 dark:bg-[#FEC41E]/18 dark:text-[#FFD666] dark:hover:bg-[#FEC41E]/26"
+                    >
+                      {sendingCode
+                        ? '发送中…'
+                        : cooldown > 0
+                          ? `${cooldown}s`
+                          : codeSentEmail
+                            ? '重新获取'
+                            : '获取验证码'}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div>
                 <div className="mb-1.5 flex items-center justify-between">
@@ -447,7 +581,12 @@ export function AuthPage({ inviteToken, inviteOrgName, onSuccess }: AuthPageProp
 
               <button
                 type="submit"
-                disabled={loading || Boolean(turnstileSiteKey && !turnstileToken)}
+                disabled={
+                  loading ||
+                  (registerNeedsEmailCode
+                    ? !codeReady
+                    : Boolean(turnstileSiteKey && !turnstileToken))
+                }
                 className="pressable mt-2 flex h-[46px] w-full items-center justify-center gap-2 rounded-[12px] bg-[#F2AE24] text-[15px] font-semibold text-[#FFFDF7] transition-colors duration-150 hover:bg-[#E7A31A] disabled:opacity-45"
               >
                 {loading && (

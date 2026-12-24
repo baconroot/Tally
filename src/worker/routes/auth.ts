@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { AVATAR_COLORS } from '@shared/defaults';
 import type { User } from '@shared/types';
-import { loginSchema, registerSchema } from '@shared/validation';
+import { loginSchema, registerSchema, sendCodeSchema } from '@shared/validation';
 import type { AppVariables, Env } from '../types';
 import {
   clearSessionCookie,
@@ -15,16 +15,120 @@ import {
 import { generateId, hashPassword, verifyPassword } from '../lib/crypto';
 import { ensurePersonalSpace, listUserOrganizations } from '../lib/orgBootstrap';
 import { broadcastOrgEvent, writeAuditLog } from '../lib/realtime';
+import {
+  generateVerificationCode,
+  isEmailVerificationEnabled,
+  sendVerificationCodeEmail,
+} from '../lib/email';
 import { isTurnstileEnabled, verifyTurnstileToken } from '../lib/turnstile';
+
+const EMAIL_CODE_TTL_SECONDS = 600;
+const EMAIL_CODE_COOLDOWN_SECONDS = 60;
+const EMAIL_CODE_MAX_ATTEMPTS = 5;
+const EMAIL_CODE_IP_HOURLY_LIMIT = 15;
+
+interface StoredEmailCode {
+  code: string;
+  attempts: number;
+  createdAt: number;
+}
+
+function timingSafeEqualCode(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
 
 const authRoutes = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
-// Public auth config (exposes non-secret Turnstile site key when enabled)
+// Public auth config (exposes non-secret Turnstile site key & email verification mode)
 authRoutes.get('/config', (c) => {
-  const enabled = isTurnstileEnabled(c.env);
+  const turnstileEnabled = isTurnstileEnabled(c.env);
   return c.json({
-    turnstileEnabled: enabled,
-    turnstileSiteKey: enabled ? c.env.TURNSTILE_SITE_KEY!.trim() : null,
+    turnstileEnabled,
+    turnstileSiteKey: turnstileEnabled ? c.env.TURNSTILE_SITE_KEY!.trim() : null,
+    emailVerificationEnabled: isEmailVerificationEnabled(c.env),
+  });
+});
+
+authRoutes.post('/send-code', async (c) => {
+  if (!isEmailVerificationEnabled(c.env)) {
+    return c.json({ error: '当前环境未启用邮箱验证码' }, 400);
+  }
+
+  const body = await c.req.json().catch(() => null);
+  const parsed = sendCodeSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: parsed.error.issues[0]?.message || '请输入有效邮箱地址' }, 400);
+  }
+
+  const remoteIp = c.req.header('CF-Connecting-IP') || 'local';
+  const check = await verifyTurnstileToken(c.env, parsed.data.turnstileToken, remoteIp);
+  if (!check.ok) {
+    return c.json({ error: check.error }, 400);
+  }
+
+  const email = parsed.data.email.toLowerCase();
+
+  const existing = await c.env.DB.prepare('SELECT id FROM users WHERE email = ?')
+    .bind(email)
+    .first<{ id: string }>();
+  if (existing) {
+    return c.json({ error: '该邮箱已注册，请直接登录' }, 409);
+  }
+
+  // Per-email cooldown check (60s)
+  const cooldownKey = `email_code_cd:${email}`;
+  const cooldownUntilRaw = await c.env.APP_KV.get(cooldownKey);
+  if (cooldownUntilRaw) {
+    const remainingSec = Math.max(
+      1,
+      Math.ceil((Number(cooldownUntilRaw) - Date.now()) / 1000)
+    );
+    return c.json(
+      { error: `发送过于频繁，请 ${remainingSec} 秒后再试`, retryAfter: remainingSec },
+      429
+    );
+  }
+
+  // Per-IP hourly quota to protect Resend daily quota
+  const ipKey = `email_code_ip:${remoteIp}`;
+  const ipCount = Number((await c.env.APP_KV.get(ipKey)) || '0');
+  if (ipCount >= EMAIL_CODE_IP_HOURLY_LIMIT) {
+    return c.json({ error: '操作过于频繁，请稍后再试' }, 429);
+  }
+
+  const code = generateVerificationCode();
+  const sent = await sendVerificationCodeEmail(c.env, email, code);
+  if (!sent.ok) {
+    return c.json({ error: sent.error }, 502);
+  }
+
+  const record: StoredEmailCode = {
+    code,
+    attempts: 0,
+    createdAt: Date.now(),
+  };
+
+  await Promise.all([
+    c.env.APP_KV.put(`email_code:${email}`, JSON.stringify(record), {
+      expirationTtl: EMAIL_CODE_TTL_SECONDS,
+    }),
+    c.env.APP_KV.put(
+      cooldownKey,
+      String(Date.now() + EMAIL_CODE_COOLDOWN_SECONDS * 1000),
+      { expirationTtl: EMAIL_CODE_COOLDOWN_SECONDS }
+    ),
+    c.env.APP_KV.put(ipKey, String(ipCount + 1), { expirationTtl: 3600 }),
+  ]);
+
+  return c.json({
+    ok: true,
+    cooldown: EMAIL_CODE_COOLDOWN_SECONDS,
+    expiresIn: EMAIL_CODE_TTL_SECONDS,
   });
 });
 
@@ -35,23 +139,66 @@ authRoutes.post('/register', async (c) => {
     return c.json({ error: parsed.error.issues[0]?.message || '参数无效' }, 400);
   }
 
-  const check = await verifyTurnstileToken(
-    c.env,
-    parsed.data.turnstileToken,
-    c.req.header('CF-Connecting-IP')
-  );
-  if (!check.ok) {
-    return c.json({ error: check.error }, 400);
-  }
-
   const email = parsed.data.email.toLowerCase();
-  const { password, name, inviteToken } = parsed.data;
+  const { password, name, inviteToken, verificationCode } = parsed.data;
+  const emailVerifyRequired = isEmailVerificationEnabled(c.env);
+
+  if (emailVerifyRequired) {
+    if (!verificationCode) {
+      return c.json({ error: '请输入 6 位邮箱验证码' }, 400);
+    }
+    const codeKey = `email_code:${email}`;
+    const storedRaw = await c.env.APP_KV.get(codeKey);
+    if (!storedRaw) {
+      return c.json({ error: '验证码已过期或未发送，请重新获取' }, 400);
+    }
+
+    let stored: StoredEmailCode | null = null;
+    try {
+      stored = JSON.parse(storedRaw) as StoredEmailCode;
+    } catch {
+      stored = null;
+    }
+    if (!stored?.code) {
+      await c.env.APP_KV.delete(codeKey);
+      return c.json({ error: '验证码已失效，请重新获取' }, 400);
+    }
+
+    if (!timingSafeEqualCode(stored.code, verificationCode)) {
+      const nextAttempts = (stored.attempts || 0) + 1;
+      if (nextAttempts >= EMAIL_CODE_MAX_ATTEMPTS) {
+        await c.env.APP_KV.delete(codeKey);
+        return c.json({ error: '验证码错误次数过多，请重新获取' }, 400);
+      }
+      const elapsedSec = Math.floor((Date.now() - (stored.createdAt || Date.now())) / 1000);
+      const remainingTtl = Math.max(60, EMAIL_CODE_TTL_SECONDS - elapsedSec);
+      await c.env.APP_KV.put(
+        codeKey,
+        JSON.stringify({ ...stored, attempts: nextAttempts }),
+        { expirationTtl: remainingTtl }
+      );
+      return c.json({ error: '邮箱验证码不正确' }, 400);
+    }
+  } else {
+    const check = await verifyTurnstileToken(
+      c.env,
+      parsed.data.turnstileToken,
+      c.req.header('CF-Connecting-IP')
+    );
+    if (!check.ok) {
+      return c.json({ error: check.error }, 400);
+    }
+  }
 
   const existing = await c.env.DB.prepare('SELECT id FROM users WHERE email = ?')
     .bind(email)
     .first<{ id: string }>();
   if (existing) {
     return c.json({ error: '该邮箱已注册' }, 409);
+  }
+
+  if (emailVerifyRequired) {
+    await c.env.APP_KV.delete(`email_code:${email}`);
   }
 
   const userId = generateId('usr');

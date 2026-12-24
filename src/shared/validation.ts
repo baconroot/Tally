@@ -1,9 +1,19 @@
 import { z } from 'zod';
 
+export const sendCodeSchema = z.object({
+  email: z.string().trim().email('请输入有效邮箱地址').max(120),
+  turnstileToken: z.string().trim().optional(),
+});
+
 export const registerSchema = z.object({
   email: z.string().trim().email('请输入有效邮箱地址').max(120),
   password: z.string().min(6, '密码至少 6 位').max(100),
   name: z.string().trim().min(1, '请输入昵称').max(40),
+  verificationCode: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, '请输入 6 位数字验证码')
+    .optional(),
   inviteToken: z.string().trim().optional(),
   turnstileToken: z.string().trim().optional(),
 });
