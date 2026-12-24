@@ -393,7 +393,7 @@ export function AuthPage({ inviteToken, inviteOrgName, onSuccess }: AuthPageProp
               <button
                 type="submit"
                 disabled={loading}
-                className="pressable mt-2 flex h-[46px] w-full items-center justify-center gap-2 rounded-[12px] bg-[#FEC41E] text-[15px] font-semibold text-white transition-colors duration-150 hover:bg-[#F5BA14] disabled:opacity-45"
+                className="pressable mt-2 flex h-[46px] w-full items-center justify-center gap-2 rounded-[12px] bg-[#F2AE24] text-[15px] font-semibold text-[#FFFDF7] transition-colors duration-150 hover:bg-[#E7A31A] disabled:opacity-45"
               >
                 {loading && (
                   <svg

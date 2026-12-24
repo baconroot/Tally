@@ -73,7 +73,7 @@ export function InvitePage({
           <button
             type="button"
             onClick={onDone}
-            className="pressable mt-5 w-full rounded-[12px] bg-[#FEC41E] py-2.5 text-[14px] font-semibold text-white hover:bg-[#F5BA14]"
+            className="pressable mt-5 w-full rounded-[12px] bg-[#F2AE24] py-2.5 text-[14px] font-semibold text-[#FFFDF7] hover:bg-[#E7A31A]"
           >
             返回
           </button>
@@ -98,7 +98,7 @@ export function InvitePage({
           <button
             type="button"
             onClick={onDone}
-            className="pressable mt-5 w-full rounded-[12px] bg-[#FEC41E] py-2.5 text-[14px] font-semibold text-white hover:bg-[#F5BA14]"
+            className="pressable mt-5 w-full rounded-[12px] bg-[#F2AE24] py-2.5 text-[14px] font-semibold text-[#FFFDF7] hover:bg-[#E7A31A]"
           >
             返回首页
           </button>
@@ -139,7 +139,7 @@ export function InvitePage({
             type="button"
             disabled={joining}
             onClick={handleJoin}
-            className="pressable flex-1 rounded-[12px] bg-[#FEC41E] py-2.5 text-[14px] font-semibold text-white hover:bg-[#F5BA14] disabled:opacity-50"
+            className="pressable flex-1 rounded-[12px] bg-[#F2AE24] py-2.5 text-[14px] font-semibold text-[#FFFDF7] hover:bg-[#E7A31A] disabled:opacity-50"
           >
             {joining ? '加入中…' : '加入分组'}
           </button>
