@@ -47,5 +47,8 @@
   ],
   "triggers": {
     "crons": ["0 1 * * *"]
+  },
+  "vars": {
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAG_V11P5CXj1p9Bo"
   }
 }
