@@ -262,11 +262,6 @@ export function AuthPage({ inviteToken, inviteOrgName, onSuccess }: AuthPageProp
               <h2 className="text-[21px] font-bold tracking-[-0.02em] text-[var(--ink)]">
                 {isRegister ? '创建账号' : '欢迎回来'}
               </h2>
-              <p className="mt-1 text-[13px] text-[var(--ink-3)]">
-                {isRegister
-                  ? '注册后自动拥有独立个人空间，随时拉好友共建分组'
-                  : '登录以同步你的个人账本与多人分组'}
-              </p>
             </div>
 
             {/* Smooth Sliding Segmented Control */}
@@ -307,7 +302,7 @@ export function AuthPage({ inviteToken, inviteOrgName, onSuccess }: AuthPageProp
                   >
                     昵称
                   </label>
-                  <div className="flex h-[46px] items-center gap-2.5 rounded-[12px] border border-transparent bg-[var(--surface-2)] px-3.5 transition-colors duration-150 focus-within:border-[var(--accent)]/60 focus-within:bg-[var(--surface)] focus-within:ring-[3px] focus-within:ring-[var(--accent)]/12">
+                  <div className="flex h-[46px] items-center gap-2.5 rounded-[12px] border border-transparent bg-[var(--surface-2)] px-3.5 transition-colors duration-150 focus-within:border-[#FEC41E] focus-within:bg-[var(--surface)] focus-within:ring-[3px] focus-within:ring-[#FEC41E]/22">
                     <User theme="outline" size="16" fill="var(--ink-3)" strokeWidth={3.2} />
                     <input
                       id="auth-name"
@@ -331,7 +326,7 @@ export function AuthPage({ inviteToken, inviteOrgName, onSuccess }: AuthPageProp
                 >
                   邮箱
                 </label>
-                <div className="flex h-[46px] items-center gap-2.5 rounded-[12px] border border-transparent bg-[var(--surface-2)] px-3.5 transition-colors duration-150 focus-within:border-[var(--accent)]/60 focus-within:bg-[var(--surface)] focus-within:ring-[3px] focus-within:ring-[var(--accent)]/12">
+                <div className="flex h-[46px] items-center gap-2.5 rounded-[12px] border border-transparent bg-[var(--surface-2)] px-3.5 transition-colors duration-150 focus-within:border-[#FEC41E] focus-within:bg-[var(--surface)] focus-within:ring-[3px] focus-within:ring-[#FEC41E]/22">
                   <Mail theme="outline" size="16" fill="var(--ink-3)" strokeWidth={3.2} />
                   <input
                     id="auth-email"
@@ -367,7 +362,7 @@ export function AuthPage({ inviteToken, inviteOrgName, onSuccess }: AuthPageProp
                     </span>
                   )}
                 </div>
-                <div className="flex h-[46px] items-center gap-2.5 rounded-[12px] border border-transparent bg-[var(--surface-2)] px-3.5 transition-colors duration-150 focus-within:border-[var(--accent)]/60 focus-within:bg-[var(--surface)] focus-within:ring-[3px] focus-within:ring-[var(--accent)]/12">
+                <div className="flex h-[46px] items-center gap-2.5 rounded-[12px] border border-transparent bg-[var(--surface-2)] px-3.5 transition-colors duration-150 focus-within:border-[#FEC41E] focus-within:bg-[var(--surface)] focus-within:ring-[3px] focus-within:ring-[#FEC41E]/22">
                   <Lock theme="outline" size="16" fill="var(--ink-3)" strokeWidth={3.2} />
                   <input
                     id="auth-password"
@@ -398,7 +393,7 @@ export function AuthPage({ inviteToken, inviteOrgName, onSuccess }: AuthPageProp
               <button
                 type="submit"
                 disabled={loading}
-                className="pressable mt-2 flex h-[46px] w-full items-center justify-center gap-2 rounded-[12px] bg-[#1D1D1F] text-[15px] font-semibold text-white transition-colors duration-150 hover:bg-[#2E2E32] disabled:opacity-45 dark:bg-[#F5F5F7] dark:text-[#1D1D1F] dark:hover:bg-white"
+                className="pressable mt-2 flex h-[46px] w-full items-center justify-center gap-2 rounded-[12px] bg-[#FEC41E] text-[15px] font-semibold text-[#1D1D1F] transition-colors duration-150 hover:bg-[#F5BA14] disabled:opacity-45"
               >
                 {loading && (
                   <svg
@@ -422,7 +417,7 @@ export function AuthPage({ inviteToken, inviteOrgName, onSuccess }: AuthPageProp
                     />
                   </svg>
                 )}
-                {loading ? '正在处理…' : isRegister ? '创建账号并进入' : '登录'}
+                {loading ? '正在处理…' : isRegister ? '创建账号' : '登录'}
               </button>
             </form>
 
@@ -432,16 +427,12 @@ export function AuthPage({ inviteToken, inviteOrgName, onSuccess }: AuthPageProp
               <button
                 type="button"
                 onClick={() => setMode(isRegister ? 'login' : 'register')}
-                className="ml-1 font-medium text-[var(--accent)] hover:underline"
+                className="ml-1 font-medium text-[#D99100] hover:underline dark:text-[#FEC41E]"
               >
                 {isRegister ? '直接登录' : '免费注册'}
               </button>
             </div>
           </div>
-
-          <p className="mt-4 text-center text-[11.5px] text-[var(--ink-3)]">
-            个人数据完全隔离 · 支持桌面端与手机 PWA
-          </p>
         </section>
       </div>
     </div>
