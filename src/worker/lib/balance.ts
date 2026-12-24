@@ -7,6 +7,7 @@ import type {
   TransactionSplit,
 } from '@shared/types';
 import type { Env } from '../types';
+import { getLiveRatesForBase, getOrgCustomRateOverrides } from './rates';
 
 export interface TxBalanceFields {
   type: string;
@@ -113,16 +114,31 @@ export async function loadOrgRateMap(
   orgId: string,
   baseCurrency: string
 ): Promise<Map<string, number>> {
-  const rows = await env.DB.prepare(
-    'SELECT from_currency, rate FROM exchange_rates WHERE org_id = ? AND to_currency = ?'
-  )
-    .bind(orgId, baseCurrency)
-    .all<{ from_currency: string; rate: number }>();
+  const base = baseCurrency.toUpperCase();
+  const [live, customMap, rows] = await Promise.all([
+    getLiveRatesForBase(env, base),
+    getOrgCustomRateOverrides(env, orgId, base),
+    env.DB.prepare(
+      'SELECT from_currency, rate FROM exchange_rates WHERE org_id = ? AND to_currency = ?'
+    )
+      .bind(orgId, base)
+      .all<{ from_currency: string; rate: number }>(),
+  ]);
 
   const map = new Map<string, number>();
-  map.set(baseCurrency, 1);
+  map.set(base, 1);
+
+  // Start with D1 rows as baseline
   for (const r of rows.results) {
-    map.set(r.from_currency, r.rate);
+    map.set(r.from_currency.toUpperCase(), r.rate);
+  }
+  // Overlay live real-time market rates
+  for (const [code, rate] of Object.entries(live.rates)) {
+    if (rate > 0) map.set(code.toUpperCase(), rate);
+  }
+  // Respect explicit admin custom rate overrides
+  for (const [code, entry] of Object.entries(customMap)) {
+    if (entry?.rate > 0) map.set(code.toUpperCase(), entry.rate);
   }
   return map;
 }

@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
 import type { AppVariables, Env } from './types';
 import { resolveUserFromToken, SESSION_COOKIE_NAME } from './lib/auth';
+import { getLiveRatesForBase } from './lib/rates';
 import { runDueRecurringRules } from './lib/recurring';
 import authRoutes from './routes/auth';
 import orgRoutes from './routes/orgs';
@@ -82,6 +83,12 @@ app.all('*', async (c) => {
 export default {
   fetch: app.fetch,
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(runDueRecurringRules(env));
+    ctx.waitUntil(
+      Promise.all([
+        runDueRecurringRules(env),
+        getLiveRatesForBase(env, 'CNY', { forceRefresh: true }),
+        getLiveRatesForBase(env, 'USD', { forceRefresh: true }),
+      ])
+    );
   },
 };

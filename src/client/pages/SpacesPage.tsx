@@ -4,7 +4,9 @@ import {
   AddUser,
   Check,
   Close,
+  Delete,
   Edit,
+  Logout,
   PeoplePlusOne,
   PeoplesTwo,
   Plus,
@@ -22,7 +24,7 @@ import { api } from '@client/lib/api';
 import { useAuth } from '@client/contexts/AuthContext';
 import { useOrg } from '@client/contexts/OrgContext';
 import { GroupAvatar, UserAvatar } from '@client/components/GroupAvatar';
-import { ICostSelect } from '@client/components/ICostPickers';
+import { ConfirmActionModal, ICostSelect } from '@client/components/ICostPickers';
 import { GroupEditModal, UserProfileModal } from '@client/components/ProfileEditModal';
 import { useToast } from '@client/components/Toast';
 
@@ -50,6 +52,11 @@ export function SpacesPage({ onEnterLedger }: { onEnterLedger: () => void }) {
   const [creatingGroup, setCreatingGroup] = useState(false);
   const [editingGroup, setEditingGroup] = useState<Organization | null>(null);
   const [editingProfile, setEditingProfile] = useState(false);
+  const [groupAction, setGroupAction] = useState<{
+    kind: 'delete' | 'leave';
+    group: Organization;
+  } | null>(null);
+  const [actionLoading, setActionLoading] = useState(false);
 
   const { data: friendsData, refetch: refetchFriends } = useQuery<FriendsResponse>({
     queryKey: ['friends'],
@@ -171,6 +178,35 @@ export function SpacesPage({ onEnterLedger }: { onEnterLedger: () => void }) {
   const switchAndOpen = (orgId: string) => {
     setActiveOrgId(orgId);
     onEnterLedger();
+  };
+
+  const handleConfirmGroupAction = async () => {
+    if (!groupAction) return;
+    const { kind, group } = groupAction;
+    setActionLoading(true);
+    try {
+      if (kind === 'delete') {
+        await api.delete(`/api/orgs/${group.id}`);
+      } else {
+        await api.post(`/api/orgs/${group.id}/leave`);
+      }
+      queryClient.removeQueries({ queryKey: ['bootstrap', group.id] });
+      if (activeOrgId === group.id) {
+        const fallback =
+          personalSpaces[0] || organizations.find((o) => o.id !== group.id);
+        if (fallback) setActiveOrgId(fallback.id);
+      }
+      await refetchAuth();
+      toast(
+        kind === 'delete' ? `已删除分组「${group.name}」` : `已退出分组「${group.name}」`,
+        'success'
+      );
+      setGroupAction(null);
+    } catch (err) {
+      toast((err as Error).message, 'error');
+    } finally {
+      setActionLoading(false);
+    }
   };
 
   return (
@@ -334,7 +370,7 @@ export function SpacesPage({ onEnterLedger }: { onEnterLedger: () => void }) {
                             </div>
                           </div>
                         </div>
-                        <div className="flex shrink-0 items-center gap-2">
+                        <div className="flex shrink-0 items-center gap-1.5">
                           {canEdit && (
                             <button
                               type="button"
@@ -346,6 +382,31 @@ export function SpacesPage({ onEnterLedger }: { onEnterLedger: () => void }) {
                               className="pressable flex h-7 w-7 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--ink-3)] hover:text-[var(--accent)]"
                             >
                               <Edit theme="outline" size="13" strokeWidth={3.4} />
+                            </button>
+                          )}
+                          {group.role === 'owner' ? (
+                            <button
+                              type="button"
+                              title="删除分组"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setGroupAction({ kind: 'delete', group });
+                              }}
+                              className="pressable flex h-7 w-7 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--ink-3)] hover:bg-[var(--icost-coral)]/12 hover:text-[var(--icost-coral-bright)]"
+                            >
+                              <Delete theme="outline" size="13" strokeWidth={3.4} />
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              title="退出分组"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setGroupAction({ kind: 'leave', group });
+                              }}
+                              className="pressable flex h-7 w-7 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--ink-3)] hover:bg-[var(--icost-coral)]/12 hover:text-[var(--icost-coral-bright)]"
+                            >
+                              <Logout theme="outline" size="13" strokeWidth={3.4} />
                             </button>
                           )}
                           <span
@@ -657,6 +718,25 @@ export function SpacesPage({ onEnterLedger }: { onEnterLedger: () => void }) {
         open={Boolean(editingGroup)}
         org={editingGroup}
         onClose={() => setEditingGroup(null)}
+      />
+      <ConfirmActionModal
+        open={Boolean(groupAction)}
+        loading={actionLoading}
+        title={
+          groupAction?.kind === 'delete'
+            ? `删除分组「${groupAction.group.name}」？`
+            : groupAction?.kind === 'leave'
+              ? `退出分组「${groupAction.group.name}」？`
+              : ''
+        }
+        description={
+          groupAction?.kind === 'delete'
+            ? '删除后该分组内的所有账本、账单流水、账户与成员关系将被永久清除，且无法恢复。'
+            : '退出后你将无法再查看或记录该分组账单，如需重新加入需由管理员再次邀请。'
+        }
+        confirmLabel={groupAction?.kind === 'delete' ? '确认删除' : '确认退出'}
+        onConfirm={handleConfirmGroupAction}
+        onClose={() => setGroupAction(null)}
       />
     </div>
   );

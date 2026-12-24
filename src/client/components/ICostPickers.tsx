@@ -10,14 +10,15 @@ import {
   Down,
   NotebookOne,
   Plus,
+  Refresh,
   Search,
   TagOne,
 } from '@icon-park/react';
 import { CURRENCIES } from '@shared/currencies';
 import { ACCOUNT_TYPE_META } from '@shared/defaults';
-import type { Account, AccountType, Ledger, OrgMember } from '@shared/types';
+import type { Account, AccountType, ExchangeRateItem, Ledger, OrgMember } from '@shared/types';
 import { api } from '@client/lib/api';
-import { formatMoney } from '@client/lib/format';
+import { formatMoney, getRateToBase } from '@client/lib/format';
 import { DynamicIcon, PICKABLE_COLORS } from '@client/lib/icons';
 import type { OrgTag } from '@client/contexts/OrgContext';
 import { UserAvatar } from './GroupAvatar';
@@ -538,18 +539,24 @@ export function CurrencyPickerModal({
   currency,
   baseCurrency,
   exchangeRate,
+  exchangeRates = [],
   onChangeCurrency,
   onChangeRate,
+  onRatesRefreshed,
 }: {
   open: boolean;
   onClose: () => void;
   currency: string;
   baseCurrency: string;
   exchangeRate: string;
+  exchangeRates?: ExchangeRateItem[];
   onChangeCurrency: (code: string) => void;
   onChangeRate: (rate: string) => void;
+  onRatesRefreshed?: () => void;
 }) {
   const [query, setQuery] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const [liveRatesMap, setLiveRatesMap] = useState<Record<string, number> | null>(null);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -561,6 +568,26 @@ export function CurrencyPickerModal({
         c.symbol.toLowerCase().includes(q)
     );
   }, [query]);
+
+  const handleRefreshLive = async () => {
+    setRefreshing(true);
+    try {
+      const snap = await api.get<{ rates: Record<string, number> }>(
+        `/api/rates/live?base=${encodeURIComponent(baseCurrency)}&refresh=1`
+      );
+      if (snap?.rates) {
+        setLiveRatesMap(snap.rates);
+        if (currency !== baseCurrency && snap.rates[currency]) {
+          onChangeRate(String(snap.rates[currency]));
+        }
+        onRatesRefreshed?.();
+      }
+    } catch {
+      // ignore transient network failure
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   if (!open) return null;
 
@@ -608,17 +635,33 @@ export function CurrencyPickerModal({
         </div>
 
         {currency !== baseCurrency && (
-          <div className="mx-4 mb-2.5 flex items-center justify-between rounded-[12px] bg-[var(--accent-soft)] px-3.5 py-2.5 text-[13px]">
-            <span className="num font-medium text-[var(--accent)]">
-              实时汇率：1 {currency} → {baseCurrency}
-            </span>
+          <div className="mx-4 mb-2.5 flex items-center justify-between gap-2 rounded-[12px] bg-[var(--accent-soft)] px-3 py-2 text-[12.5px]">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="num truncate font-medium text-[var(--accent)]">
+                实时汇率 1 {currency} → {baseCurrency}
+              </span>
+              <button
+                type="button"
+                disabled={refreshing}
+                onClick={handleRefreshLive}
+                title="刷新最新实时汇率"
+                className="pressable flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--surface)] text-[var(--accent)] disabled:opacity-50"
+              >
+                <Refresh
+                  theme="outline"
+                  size="12"
+                  strokeWidth={3.6}
+                  className={refreshing ? 'animate-spin' : ''}
+                />
+              </button>
+            </div>
             <input
               type="number"
               step="any"
               inputMode="decimal"
               value={exchangeRate}
               onChange={(e) => onChangeRate(e.target.value)}
-              className="num w-20 rounded-[8px] bg-[var(--surface)] px-2 py-1 text-right font-bold text-[var(--ink)] outline-none"
+              className="num w-24 shrink-0 rounded-[8px] bg-[var(--surface)] px-2 py-1 text-right font-bold text-[var(--ink)] outline-none"
             />
           </div>
         )}
@@ -626,12 +669,19 @@ export function CurrencyPickerModal({
         <div className="sheet-scroll flex-1 divide-y divide-[var(--border)] px-2 pb-4">
           {filtered.map((cur) => {
             const active = cur.code === currency;
+            const rateToBase =
+              cur.code === baseCurrency
+                ? 1
+                : liveRatesMap?.[cur.code] ?? getRateToBase(cur.code, baseCurrency, exchangeRates);
             return (
               <button
                 key={cur.code}
                 type="button"
                 onClick={() => {
                   onChangeCurrency(cur.code);
+                  if (liveRatesMap?.[cur.code] && cur.code !== baseCurrency) {
+                    onChangeRate(String(liveRatesMap[cur.code]));
+                  }
                   if (cur.code === baseCurrency) onClose();
                 }}
                 className={`pressable flex w-full items-center justify-between rounded-[11px] px-3 py-2.5 text-left ${
@@ -654,10 +704,80 @@ export function CurrencyPickerModal({
                     <div className="text-[12px] text-[var(--ink-3)]">{cur.name}</div>
                   </div>
                 </div>
-                {active && <Check theme="outline" size="15" fill="var(--accent)" strokeWidth={4} />}
+                <div className="flex shrink-0 items-center gap-2">
+                  {cur.code !== baseCurrency && (
+                    <span className="num text-[12px] text-[var(--ink-3)]">
+                      ≈ {Number(rateToBase.toFixed(4))} {baseCurrency}
+                    </span>
+                  )}
+                  {active && <Check theme="outline" size="15" fill="var(--accent)" strokeWidth={4} />}
+                </div>
               </button>
             );
           })}
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+/**
+ * Clean Apple-style Confirmation Dialog (replaces ugly native browser window.confirm)
+ */
+export function ConfirmActionModal({
+  open,
+  title,
+  description,
+  confirmLabel = '确认',
+  cancelLabel = '取消',
+  destructive = true,
+  loading = false,
+  onConfirm,
+  onClose,
+}: {
+  open: boolean;
+  title: string;
+  description: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  destructive?: boolean;
+  loading?: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  if (!open) return null;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[130] flex items-center justify-center bg-black/36 p-4 backdrop-blur-[2px]"
+      onClick={() => !loading && onClose()}
+    >
+      <div
+        className="modal-pop w-full max-w-[340px] overflow-hidden rounded-[20px] bg-[var(--surface)] p-5 shadow-[0_24px_64px_rgba(0,0,0,0.28)]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h3 className="text-[16.5px] font-bold text-[var(--ink)]">{title}</h3>
+        <p className="mt-2 text-[13.5px] leading-relaxed text-[var(--ink-2)]">{description}</p>
+        <div className="mt-5 flex gap-2.5">
+          <button
+            type="button"
+            disabled={loading}
+            onClick={onClose}
+            className="pressable flex-1 rounded-[12px] bg-[var(--surface-2)] py-2.5 text-[14px] font-medium text-[var(--ink)] disabled:opacity-50"
+          >
+            {cancelLabel}
+          </button>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={onConfirm}
+            className={`pressable flex-1 rounded-[12px] py-2.5 text-[14px] font-semibold text-white disabled:opacity-50 ${
+              destructive ? 'bg-[var(--icost-coral-bright)]' : 'bg-[var(--accent)]'
+            }`}
+          >
+            {loading ? '处理中…' : confirmLabel}
+          </button>
         </div>
       </div>
     </div>,

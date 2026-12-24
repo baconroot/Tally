@@ -48,6 +48,7 @@ import {
   CategoryListBody,
 } from '@client/components/CategoryManagerModal';
 import {
+  ConfirmActionModal,
   DateTimePickerModal,
   ICostSelect,
   MonthPickerButton,
@@ -220,16 +221,18 @@ export function SettingsPage({
   onNavigate: (tab: NavTab, sub?: AssetsTab) => void;
   onUseTemplate: (tpl: TxTemplate) => void;
 }) {
-  const { user, logout, refetchAuth } = useAuth();
+  const { user, organizations, logout, refetchAuth } = useAuth();
   const {
     org,
     isPersonal,
     activeOrgId,
+    setActiveOrgId,
     members,
     ledgers,
     accounts,
     categories,
     exchangeRates,
+    ratesMeta,
     tags,
     templates,
     wsConnected,
@@ -256,9 +259,21 @@ export function SettingsPage({
     }
   }, [initialSection]);
 
+  const isOwner = org?.role === 'owner';
   const isAdmin = org?.role === 'owner' || org?.role === 'admin';
+  const canManageCategories = org?.role !== 'viewer';
   const activeLedgers = ledgers.filter((l) => !l.is_archived);
   const activeAccounts = accounts.filter((a) => !a.is_archived);
+
+  // Confirm modal state for Delete Group / Leave Group / Remove Member
+  const [confirmState, setConfirmState] = useState<
+    | { kind: 'delete_org' }
+    | { kind: 'leave_org' }
+    | { kind: 'remove_member'; userId: string; name: string }
+    | null
+  >(null);
+  const [confirmLoading, setConfirmLoading] = useState(false);
+  const [syncingRates, setSyncingRates] = useState(false);
 
   // Org edit state
   const [orgName, setOrgName] = useState(org?.name || '');
@@ -527,9 +542,67 @@ export function SettingsPage({
     try {
       await api.put(`/api/orgs/${activeOrgId}/rates`, { rates });
       await refetchOrg();
-      toast('汇率已更新', 'success');
+      queryClient.invalidateQueries({ queryKey: ['stats', activeOrgId] });
+      toast('自定义汇率已保存', 'success');
     } catch (err) {
       toast((err as Error).message, 'error');
+    }
+  };
+
+  const handleSyncLiveRates = async () => {
+    setSyncingRates(true);
+    try {
+      await api.post(`/api/orgs/${activeOrgId}/rates/sync`);
+      await refetchOrg();
+      queryClient.invalidateQueries({ queryKey: ['stats', activeOrgId] });
+      toast('已同步最新实时汇率', 'success');
+    } catch (err) {
+      toast((err as Error).message, 'error');
+    } finally {
+      setSyncingRates(false);
+    }
+  };
+
+  const switchToFallbackSpace = (removedOrgId: string) => {
+    const personal = organizations.find((o) => o.kind === 'personal' && o.id !== removedOrgId);
+    const next = personal || organizations.find((o) => o.id !== removedOrgId);
+    if (next) setActiveOrgId(next.id);
+  };
+
+  const handleConfirmAction = async () => {
+    if (!confirmState || !activeOrgId || !org) return;
+    setConfirmLoading(true);
+    try {
+      if (confirmState.kind === 'delete_org') {
+        const deletedName = org.name;
+        const deletedId = activeOrgId;
+        await api.delete(`/api/orgs/${deletedId}`);
+        queryClient.removeQueries({ queryKey: ['bootstrap', deletedId] });
+        switchToFallbackSpace(deletedId);
+        await refetchAuth();
+        toast(`已删除分组「${deletedName}」`, 'success');
+        setConfirmState(null);
+        onNavigate('ledger');
+      } else if (confirmState.kind === 'leave_org') {
+        const leftName = org.name;
+        const leftId = activeOrgId;
+        await api.post(`/api/orgs/${leftId}/leave`);
+        queryClient.removeQueries({ queryKey: ['bootstrap', leftId] });
+        switchToFallbackSpace(leftId);
+        await refetchAuth();
+        toast(`已退出分组「${leftName}」`, 'success');
+        setConfirmState(null);
+        onNavigate('ledger');
+      } else if (confirmState.kind === 'remove_member') {
+        await api.delete(`/api/orgs/${activeOrgId}/members/${confirmState.userId}`);
+        await Promise.all([refetchOrg(), refetchAuth()]);
+        toast(`已移出成员「${confirmState.name}」`, 'success');
+        setConfirmState(null);
+      }
+    } catch (err) {
+      toast((err as Error).message, 'error');
+    } finally {
+      setConfirmLoading(false);
     }
   };
 
@@ -1111,7 +1184,7 @@ export function SettingsPage({
                 收入分类
               </button>
             </div>
-            {isAdmin && (
+            {canManageCategories && (
               <button
                 type="button"
                 onClick={() => {
@@ -1130,7 +1203,7 @@ export function SettingsPage({
           <CategoryListBody
             catType={catManageType}
             categories={categories}
-            isAdmin={isAdmin}
+            canManage={canManageCategories}
             onAddSub={(parent) => {
               setEditingCategory(null);
               setEditingParentCategory(parent);
@@ -1235,6 +1308,30 @@ export function SettingsPage({
               保存更改
             </button>
           )}
+
+          {!isPersonal && (
+            <div className="pt-2">
+              {isOwner ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmState({ kind: 'delete_org' })}
+                  className="icost-card hover-row pressable flex w-full items-center justify-center gap-2 py-3.5 text-[14.5px] font-medium text-[var(--icost-coral-bright)]"
+                >
+                  <Delete theme="outline" size="15" strokeWidth={3.4} />
+                  删除分组
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmState({ kind: 'leave_org' })}
+                  className="icost-card hover-row pressable flex w-full items-center justify-center gap-2 py-3.5 text-[14.5px] font-medium text-[var(--icost-coral-bright)]"
+                >
+                  <Logout theme="outline" size="15" strokeWidth={3.4} />
+                  退出分组
+                </button>
+              )}
+            </div>
+          )}
         </form>
       );
     }
@@ -1266,28 +1363,44 @@ export function SettingsPage({
                   </div>
                 </div>
                 {isAdmin && m.role !== 'owner' && m.user_id !== user?.id ? (
-                  <ICostSelect
-                    variant="pill"
-                    align="right"
-                    value={m.role}
-                    onChange={async (nextRole) => {
-                      try {
-                        await api.patch(`/api/orgs/${activeOrgId}/members/${m.user_id}`, {
-                          role: nextRole,
-                        });
-                        await refetchOrg();
-                        toast('角色已更新', 'success');
-                      } catch (err) {
-                        toast((err as Error).message, 'error');
+                  <div className="flex items-center gap-1.5">
+                    <ICostSelect
+                      variant="pill"
+                      align="right"
+                      value={m.role}
+                      onChange={async (nextRole) => {
+                        try {
+                          await api.patch(`/api/orgs/${activeOrgId}/members/${m.user_id}`, {
+                            role: nextRole,
+                          });
+                          await refetchOrg();
+                          toast('角色已更新', 'success');
+                        } catch (err) {
+                          toast((err as Error).message, 'error');
+                        }
+                      }}
+                      menuWidth={130}
+                      options={[
+                        { value: 'admin', label: '管理员' },
+                        { value: 'member', label: '成员' },
+                        { value: 'viewer', label: '只读' },
+                      ]}
+                    />
+                    <button
+                      type="button"
+                      title="移出分组"
+                      onClick={() =>
+                        setConfirmState({
+                          kind: 'remove_member',
+                          userId: m.user_id,
+                          name: m.nickname || m.name,
+                        })
                       }
-                    }}
-                    menuWidth={130}
-                    options={[
-                      { value: 'admin', label: '管理员' },
-                      { value: 'member', label: '成员' },
-                      { value: 'viewer', label: '只读' },
-                    ]}
-                  />
+                      className="pressable flex h-7 w-7 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--ink-3)] hover:bg-[var(--icost-coral)]/12 hover:text-[var(--icost-coral-bright)]"
+                    >
+                      <Delete theme="outline" size="13" strokeWidth={3.4} />
+                    </button>
+                  </div>
                 ) : (
                   <span className="rounded-md bg-[var(--surface-2)] px-2 py-0.5 text-[12px] text-[var(--ink-2)]">
                     {ROLE_LABELS[m.role]}
@@ -1409,6 +1522,17 @@ export function SettingsPage({
               )}
             </div>
           )}
+
+          {!isPersonal && !isOwner && (
+            <button
+              type="button"
+              onClick={() => setConfirmState({ kind: 'leave_org' })}
+              className="icost-card hover-row pressable flex w-full items-center justify-center gap-2 py-3.5 text-[14.5px] font-medium text-[var(--icost-coral-bright)]"
+            >
+              <Logout theme="outline" size="15" strokeWidth={3.4} />
+              退出该分组
+            </button>
+          )}
         </div>
       );
     }
@@ -1487,29 +1611,86 @@ export function SettingsPage({
       );
     }
 
-    // 12. EXCHANGE RATES
+    // 12. EXCHANGE RATES (Real-time market rates + optional manual override)
     if (activeSection === 'rates') {
+      const customSet = new Set(ratesMeta?.custom_currencies ?? []);
+      const fetchedLabel = ratesMeta?.fetched_at
+        ? new Date(ratesMeta.fetched_at).toLocaleString('zh-CN', {
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false,
+          })
+        : null;
       return (
         <div className="space-y-3.5">
-          <div className="icost-card icost-inset-list overflow-hidden">
-            {CURRENCIES.filter((c) => c.code !== org.base_currency).map((cur) => (
-              <div key={cur.code} className="flex items-center justify-between px-4 py-3 text-[14px]">
-                <span className="num">
-                  1 {cur.code} ({cur.name}) → {org.base_currency}
-                </span>
-                <input
-                  disabled={!isAdmin}
-                  type="number"
-                  step="any"
-                  inputMode="decimal"
-                  value={rateDrafts[cur.code] ?? ''}
-                  onChange={(e) =>
-                    setRateDrafts((prev) => ({ ...prev, [cur.code]: e.target.value }))
-                  }
-                  className="num w-24 rounded-[8px] bg-[var(--surface-2)] px-2.5 py-1 text-right font-semibold outline-none disabled:opacity-60"
-                />
+          {/* Real-time status & instant sync bar */}
+          <div className="icost-card flex items-center justify-between gap-3 px-4 py-3.5">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 text-[14.5px] font-medium text-[var(--ink)]">
+                <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--icost-green)]" />
+                <span>实时市场汇率</span>
+                {customSet.size > 0 && (
+                  <span className="rounded-full bg-[var(--brand-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--brand)]">
+                    {customSet.size} 项自定义
+                  </span>
+                )}
               </div>
-            ))}
+              <div className="num mt-0.5 truncate text-[12px] text-[var(--ink-3)]">
+                {fetchedLabel ? `同步于 ${fetchedLabel}` : '自动实时同步'}
+                {ratesMeta?.source && ratesMeta.source !== 'fallback'
+                  ? ` · ${ratesMeta.source}`
+                  : ''}
+              </div>
+            </div>
+            {canManageCategories && (
+              <button
+                type="button"
+                disabled={syncingRates}
+                onClick={handleSyncLiveRates}
+                className="pressable inline-flex shrink-0 items-center gap-1.5 rounded-[10px] bg-[var(--accent-soft)] px-3 py-1.5 text-[13px] font-medium text-[var(--accent)] disabled:opacity-50"
+              >
+                <Refresh
+                  theme="outline"
+                  size="13"
+                  strokeWidth={3.5}
+                  className={syncingRates ? 'animate-spin' : ''}
+                />
+                {syncingRates ? '刷新中…' : customSet.size > 0 ? '恢复实时汇率' : '刷新汇率'}
+              </button>
+            )}
+          </div>
+
+          <div className="icost-card icost-inset-list overflow-hidden">
+            {CURRENCIES.filter((c) => c.code !== org.base_currency).map((cur) => {
+              const isCustom = customSet.has(cur.code);
+              return (
+                <div key={cur.code} className="flex items-center justify-between px-4 py-3 text-[14px]">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="num truncate">
+                      1 {cur.code} ({cur.name}) → {org.base_currency}
+                    </span>
+                    {isCustom && (
+                      <span className="shrink-0 rounded bg-[var(--brand-soft)] px-1.5 py-[1px] text-[10.5px] font-medium text-[var(--brand)]">
+                        自定义
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    disabled={!isAdmin}
+                    type="number"
+                    step="any"
+                    inputMode="decimal"
+                    value={rateDrafts[cur.code] ?? ''}
+                    onChange={(e) =>
+                      setRateDrafts((prev) => ({ ...prev, [cur.code]: e.target.value }))
+                    }
+                    className="num w-28 shrink-0 rounded-[8px] bg-[var(--surface-2)] px-2.5 py-1 text-right font-semibold outline-none disabled:opacity-60"
+                  />
+                </div>
+              );
+            })}
           </div>
           {isAdmin && (
             <button
@@ -1517,7 +1698,7 @@ export function SettingsPage({
               onClick={handleSaveRates}
               className="pressable w-full rounded-[12px] bg-[var(--accent)] py-2.5 text-[14px] font-semibold text-white"
             >
-              保存汇率
+              保存自定义汇率
             </button>
           )}
         </div>
@@ -1715,7 +1896,7 @@ export function SettingsPage({
                 : '分组设置'
               : SECTION_TITLES[activeSection]}
           </h1>
-          {activeSection === 'categories' && isAdmin && (
+          {activeSection === 'categories' && canManageCategories && (
             <button
               type="button"
               onClick={() => {
@@ -1992,6 +2173,35 @@ export function SettingsPage({
           setEditingCategory(null);
           setEditingParentCategory(null);
         }}
+      />
+      <ConfirmActionModal
+        open={Boolean(confirmState)}
+        loading={confirmLoading}
+        title={
+          confirmState?.kind === 'delete_org'
+            ? `删除分组「${org.name}」？`
+            : confirmState?.kind === 'leave_org'
+              ? `退出分组「${org.name}」？`
+              : confirmState?.kind === 'remove_member'
+                ? `移出成员「${confirmState.name}」？`
+                : ''
+        }
+        description={
+          confirmState?.kind === 'delete_org'
+            ? '删除后该分组内的所有账本、账单流水、账户与成员关系将被永久清除，且无法恢复。'
+            : confirmState?.kind === 'leave_org'
+              ? '退出后你将无法再查看或记录该分组账单，如需重新加入需由管理员再次邀请。'
+              : '移出后该成员将无法再访问本分组，历史账单记录仍会保留。'
+        }
+        confirmLabel={
+          confirmState?.kind === 'delete_org'
+            ? '确认删除'
+            : confirmState?.kind === 'leave_org'
+              ? '确认退出'
+              : '确认移出'
+        }
+        onConfirm={handleConfirmAction}
+        onClose={() => setConfirmState(null)}
       />
     </div>
   );

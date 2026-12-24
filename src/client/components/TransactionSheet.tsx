@@ -1081,8 +1081,12 @@ export function TransactionSheet({
         currency={currency}
         baseCurrency={baseCurrency}
         exchangeRate={exchangeRate}
+        exchangeRates={exchangeRates}
         onChangeCurrency={handleCurrencyChange}
         onChangeRate={setExchangeRate}
+        onRatesRefreshed={() => {
+          refetchOrg().catch(() => undefined);
+        }}
       />
 
       <LedgerPickerModal

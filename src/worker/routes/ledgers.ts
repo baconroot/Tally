@@ -114,7 +114,7 @@ ledgerRoutes.get('/orgs/:orgId/categories', requireAuth, requireOrgRole('viewer'
   return c.json({ categories: res.results });
 });
 
-ledgerRoutes.post('/orgs/:orgId/categories', requireAuth, requireOrgRole('admin'), async (c) => {
+ledgerRoutes.post('/orgs/:orgId/categories', requireAuth, requireOrgRole('member'), async (c) => {
   const orgId = c.get('orgId')!;
   const user = c.get('user');
   const body = await c.req.json().catch(() => null);
@@ -156,7 +156,7 @@ ledgerRoutes.post('/orgs/:orgId/categories', requireAuth, requireOrgRole('admin'
   return c.json({ category }, 201);
 });
 
-ledgerRoutes.patch('/orgs/:orgId/categories/:categoryId', requireAuth, requireOrgRole('admin'), async (c) => {
+ledgerRoutes.patch('/orgs/:orgId/categories/:categoryId', requireAuth, requireOrgRole('member'), async (c) => {
   const orgId = c.get('orgId')!;
   const user = c.get('user');
   const categoryId = c.req.param('categoryId');

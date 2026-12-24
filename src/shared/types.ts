@@ -290,6 +290,7 @@ export interface RealtimeEvent {
     | 'category:changed'
     | 'member:changed'
     | 'org:changed'
+    | 'org:deleted'
     | 'rates:changed'
     | 'recurring:changed'
     | 'pong';

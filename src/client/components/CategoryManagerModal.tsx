@@ -178,7 +178,7 @@ function CategoryRowMenu({
 export function CategoryListBody({
   catType,
   categories,
-  isAdmin,
+  canManage,
   onAddSub,
   onEdit,
   onArchive,
@@ -186,7 +186,7 @@ export function CategoryListBody({
 }: {
   catType: 'expense' | 'income';
   categories: Category[];
-  isAdmin: boolean;
+  canManage: boolean;
   onAddSub: (parent: Category) => void;
   onEdit: (cat: Category, parent?: Category | null) => void;
   onArchive: (cat: Category) => void;
@@ -269,7 +269,7 @@ export function CategoryListBody({
                     </span>
                   </div>
 
-                  {isAdmin && (
+                  {canManage && (
                     <div onClick={(e) => e.stopPropagation()} className="flex items-center">
                       <CategoryRowMenu
                         category={cat}
@@ -289,7 +289,7 @@ export function CategoryListBody({
                         <button
                           key={sub.id}
                           type="button"
-                          onClick={() => isAdmin && onEdit(sub, cat)}
+                          onClick={() => canManage && onEdit(sub, cat)}
                           className="pressable flex flex-col items-center"
                         >
                           <span
@@ -309,7 +309,7 @@ export function CategoryListBody({
                         </button>
                       ))}
 
-                      {isAdmin && (
+                      {canManage && (
                         <button
                           type="button"
                           onClick={() => onAddSub(cat)}
@@ -330,7 +330,7 @@ export function CategoryListBody({
         )}
       </div>
 
-      {isAdmin && archived.length > 0 && (
+      {canManage && archived.length > 0 && (
         <div className="space-y-2">
           <button
             type="button"
@@ -919,7 +919,7 @@ export function CategoryManagerModal({
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   const [parentCategory, setParentCategory] = useState<Category | null>(null);
 
-  const isAdmin = org?.role === 'owner' || org?.role === 'admin';
+  const canManage = org?.role !== 'viewer';
 
   useEffect(() => {
     if (open) {
@@ -977,7 +977,7 @@ export function CategoryManagerModal({
 
               <h2 className="text-center text-[15.5px] font-semibold text-[var(--ink)]">分类管理</h2>
 
-              {isAdmin ? (
+              {canManage ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -1000,7 +1000,7 @@ export function CategoryManagerModal({
               <CategoryListBody
                 catType={catType}
                 categories={categories}
-                isAdmin={isAdmin}
+                canManage={canManage}
                 onAddSub={(parent) => {
                   setEditingCategory(null);
                   setParentCategory(parent);

@@ -81,6 +81,9 @@ export function useOrgRealtime(
             queryClient.invalidateQueries({ queryKey: ['clearing', orgId] });
             queryClient.invalidateQueries({ queryKey: ['stats', orgId] });
             queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
+          } else if (msg.type === 'org:deleted') {
+            queryClient.removeQueries({ queryKey: ['bootstrap', orgId] });
+            queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
           } else if (msg.type === 'recurring:changed') {
             queryClient.invalidateQueries({ queryKey: ['recurring', orgId] });
           }

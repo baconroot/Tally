@@ -26,6 +26,12 @@ import {
   listUserOrganizations,
   syncPresetCategoriesForOrg,
 } from '../lib/orgBootstrap';
+import {
+  clearOrgCustomRateOverrides,
+  getLiveRatesForBase,
+  resolveOrgExchangeRates,
+  setOrgCustomRateOverrides,
+} from '../lib/rates';
 import { broadcastOrgEvent, writeAuditLog } from '../lib/realtime';
 import { getBlob, listBlobs, putBlob } from '../lib/storage';
 
@@ -296,6 +302,13 @@ orgRoutes.get('/orgs/:orgId/bootstrap', requireAuth, requireOrgRole('viewer'), a
     ? accountsRes.results.map((a) => ({ ...a, balance_cents: 0 }))
     : accountsRes.results;
 
+  const { exchangeRates, ratesMeta } = await resolveOrgExchangeRates(
+    c.env,
+    orgId,
+    org.base_currency,
+    ratesRes.results
+  );
+
   return c.json({
     organization: {
       ...org,
@@ -314,7 +327,8 @@ orgRoutes.get('/orgs/:orgId/bootstrap', requireAuth, requireOrgRole('viewer'), a
     accounts,
     hideBalances,
     categories: finalCategories,
-    exchangeRates: ratesRes.results,
+    exchangeRates,
+    ratesMeta,
     pendingReimbursementCount: Number(pendingRes?.cnt || 0),
     tags: tagsRes.results,
     templates: templatesRes.results,
@@ -379,13 +393,22 @@ orgRoutes.patch('/orgs/:orgId', requireAuth, requireOrgRole('admin'), async (c) 
     )
     .run();
 
-  // If base currency changed, seed exchange rates to the new base currency
+  // If base currency changed, sync real-time exchange rates to the new base currency
   if (nextCurrency !== prev.base_currency) {
+    await clearOrgCustomRateOverrides(c.env, orgId, prev.base_currency);
+    await clearOrgCustomRateOverrides(c.env, orgId, nextCurrency);
+    const live = await getLiveRatesForBase(c.env, nextCurrency).catch(() => null);
     const rateStmts = CURRENCIES.filter((cur) => cur.code !== nextCurrency).map((cur) =>
       c.env.DB.prepare(
         `INSERT OR REPLACE INTO exchange_rates (org_id, from_currency, to_currency, rate, updated_at)
          VALUES (?, ?, ?, ?, ?)`
-      ).bind(orgId, cur.code, nextCurrency, getDefaultExchangeRate(cur.code, nextCurrency), now)
+      ).bind(
+        orgId,
+        cur.code,
+        nextCurrency,
+        live?.rates[cur.code] ?? getDefaultExchangeRate(cur.code, nextCurrency),
+        live?.fetched_at || now
+      )
     );
     if (rateStmts.length > 0) await c.env.DB.batch(rateStmts);
   }
@@ -411,16 +434,98 @@ orgRoutes.patch('/orgs/:orgId', requireAuth, requireOrgRole('admin'), async (c) 
   return c.json({ organization: updated });
 });
 
-// Delete organization (owner only; personal space cannot be deleted)
+// Delete organization (creator/owner only; personal space cannot be deleted)
 orgRoutes.delete('/orgs/:orgId', requireAuth, requireOrgRole('owner'), async (c) => {
   const orgId = c.get('orgId')!;
-  const org = await c.env.DB.prepare('SELECT kind FROM organizations WHERE id = ?')
+  const actor = c.get('user');
+  const org = await c.env.DB.prepare('SELECT id, name, kind FROM organizations WHERE id = ?')
     .bind(orgId)
-    .first<{ kind?: string }>();
-  if (org?.kind === 'personal') {
+    .first<{ id: string; name: string; kind?: string }>();
+  if (!org) return c.json({ error: '分组不存在' }, 404);
+  if (org.kind === 'personal') {
     return c.json({ error: '个人账本不可删除' }, 400);
   }
-  await c.env.DB.prepare('DELETE FROM organizations WHERE id = ?').bind(orgId).run();
+
+  const invitesRes = await c.env.DB.prepare('SELECT token FROM org_invites WHERE org_id = ?')
+    .bind(orgId)
+    .all<{ token: string }>();
+
+  // Notify connected members before deleting so their UI smoothly exits the deleted group
+  await broadcastOrgEvent(c.env, orgId, {
+    type: 'org:deleted',
+    actorId: actor.id,
+    actorName: actor.name,
+    summary: `分组「${org.name}」已被创建者删除`,
+  });
+
+  // Delete child rows in FK-safe order (transactions.ledger_id references ledgers without ON DELETE CASCADE)
+  await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM transaction_splits WHERE org_id = ?').bind(orgId),
+    c.env.DB.prepare('DELETE FROM transactions WHERE org_id = ?').bind(orgId),
+    c.env.DB.prepare('DELETE FROM recurring_rules WHERE org_id = ?').bind(orgId),
+    c.env.DB.prepare('DELETE FROM tx_templates WHERE org_id = ?').bind(orgId),
+    c.env.DB.prepare('DELETE FROM org_tags WHERE org_id = ?').bind(orgId),
+    c.env.DB.prepare('DELETE FROM exchange_rates WHERE org_id = ?').bind(orgId),
+    c.env.DB.prepare('DELETE FROM audit_logs WHERE org_id = ?').bind(orgId),
+    c.env.DB.prepare('DELETE FROM org_invites WHERE org_id = ?').bind(orgId),
+    c.env.DB.prepare('DELETE FROM categories WHERE org_id = ?').bind(orgId),
+    c.env.DB.prepare('DELETE FROM accounts WHERE org_id = ?').bind(orgId),
+    c.env.DB.prepare('DELETE FROM ledgers WHERE org_id = ?').bind(orgId),
+    c.env.DB.prepare('DELETE FROM org_members WHERE org_id = ?').bind(orgId),
+    c.env.DB.prepare('DELETE FROM organizations WHERE id = ?').bind(orgId),
+  ]);
+
+  // Clean up KV caches
+  await Promise.all([
+    c.env.APP_KV.delete(`rates:${orgId}`).catch(() => undefined),
+    clearOrgCustomRateOverrides(c.env, orgId),
+    ...invitesRes.results.map((inv) =>
+      c.env.APP_KV.delete(`invite:${inv.token}`).catch(() => undefined)
+    ),
+  ]);
+
+  return c.json({ ok: true });
+});
+
+// Self-leave a multi-user group (any non-owner member)
+orgRoutes.post('/orgs/:orgId/leave', requireAuth, requireOrgRole('viewer'), async (c) => {
+  const orgId = c.get('orgId')!;
+  const actor = c.get('user');
+  const org = await c.env.DB.prepare('SELECT id, name, kind FROM organizations WHERE id = ?')
+    .bind(orgId)
+    .first<{ id: string; name: string; kind?: string }>();
+  if (!org) return c.json({ error: '分组不存在' }, 404);
+  if (org.kind === 'personal') {
+    return c.json({ error: '个人账本不可退出' }, 400);
+  }
+
+  const membership = await c.env.DB.prepare(
+    'SELECT id, role FROM org_members WHERE org_id = ? AND user_id = ?'
+  )
+    .bind(orgId, actor.id)
+    .first<{ id: string; role: OrgRole }>();
+  if (!membership) return c.json({ error: '你不在该分组中' }, 404);
+  if (membership.role === 'owner') {
+    return c.json({ error: '创建者不可直接退出，请先转让所有权或删除分组' }, 400);
+  }
+
+  await c.env.DB.prepare('DELETE FROM org_members WHERE id = ?').bind(membership.id).run();
+
+  await writeAuditLog(c.env, {
+    orgId,
+    actorUserId: actor.id,
+    action: 'member_leave',
+    entityType: 'member',
+    entityId: actor.id,
+    summary: `${actor.name} 退出了分组`,
+  });
+  await broadcastOrgEvent(c.env, orgId, {
+    type: 'member:changed',
+    actorId: actor.id,
+    actorName: actor.name,
+    summary: `${actor.name} 退出了分组`,
+  });
+
   return c.json({ ok: true });
 });
 
@@ -486,27 +591,46 @@ orgRoutes.delete('/orgs/:orgId/members/:memberUserId', requireAuth, requireOrgRo
   const orgId = c.get('orgId')!;
   const actor = c.get('user');
   const actorRole = c.get('orgRole')!;
-  const targetUserId = c.req.param('memberUserId');
+  const targetUserId = c.req.param('memberUserId')!;
 
   if (targetUserId !== actor.id && !hasRole(actorRole, 'admin')) {
     return c.json({ error: '无权移除其他成员' }, 403);
   }
 
+  const org = await c.env.DB.prepare('SELECT kind FROM organizations WHERE id = ?')
+    .bind(orgId)
+    .first<{ kind?: string }>();
+  if (org?.kind === 'personal') {
+    return c.json({ error: '个人账本不可移除或退出' }, 400);
+  }
+
   const target = await c.env.DB.prepare(
-    'SELECT id, role FROM org_members WHERE org_id = ? AND user_id = ?'
+    `SELECT m.id, m.role, u.name FROM org_members m
+     JOIN users u ON u.id = m.user_id
+     WHERE m.org_id = ? AND m.user_id = ?`
   )
     .bind(orgId, targetUserId)
-    .first<{ id: string; role: OrgRole }>();
+    .first<{ id: string; role: OrgRole; name: string }>();
   if (!target) return c.json({ error: '成员不存在' }, 404);
   if (target.role === 'owner') {
-    return c.json({ error: '所有者不可退出，请先转让所有权或解散分组' }, 400);
+    return c.json({ error: '创建者不可直接退出，请先转让所有权或删除分组' }, 400);
   }
 
   await c.env.DB.prepare('DELETE FROM org_members WHERE id = ?').bind(target.id).run();
+  const isSelf = targetUserId === actor.id;
+  await writeAuditLog(c.env, {
+    orgId,
+    actorUserId: actor.id,
+    action: isSelf ? 'member_leave' : 'member_remove',
+    entityType: 'member',
+    entityId: targetUserId,
+    summary: isSelf ? `${actor.name} 退出了分组` : `${actor.name} 移除了成员 ${target.name}`,
+  });
   await broadcastOrgEvent(c.env, orgId, {
     type: 'member:changed',
     actorId: actor.id,
     actorName: actor.name,
+    summary: isSelf ? `${actor.name} 退出了分组` : `${target.name} 已被移出分组`,
   });
 
   return c.json({ ok: true });
@@ -574,7 +698,46 @@ orgRoutes.delete('/orgs/:orgId/invites/:inviteId', requireAuth, requireOrgRole('
   return c.json({ ok: true });
 });
 
-// Exchange rates update (D1 + KV cache)
+// Live market exchange rates endpoint (15-min KV cache, optional force refresh)
+orgRoutes.get('/rates/live', requireAuth, async (c) => {
+  const base = (c.req.query('base') || 'CNY').trim().toUpperCase();
+  const refresh = c.req.query('refresh') === '1' || c.req.query('refresh') === 'true';
+  const snapshot = await getLiveRatesForBase(c.env, base, { forceRefresh: refresh });
+  return c.json(snapshot);
+});
+
+// Sync organization exchange rates to live real-time market rates (clears manual overrides)
+orgRoutes.post('/orgs/:orgId/rates/sync', requireAuth, requireOrgRole('member'), async (c) => {
+  const orgId = c.get('orgId')!;
+  const user = c.get('user');
+  const org = await c.env.DB.prepare('SELECT base_currency FROM organizations WHERE id = ?')
+    .bind(orgId)
+    .first<{ base_currency: string }>();
+  if (!org) return c.json({ error: '分组不存在' }, 404);
+
+  await clearOrgCustomRateOverrides(c.env, orgId, org.base_currency);
+  const { exchangeRates, ratesMeta } = await resolveOrgExchangeRates(
+    c.env,
+    orgId,
+    org.base_currency,
+    [],
+    { forceRefresh: true, persistToDb: true }
+  );
+
+  await c.env.APP_KV.put(`rates:${orgId}`, JSON.stringify(exchangeRates), {
+    expirationTtl: 900,
+  }).catch(() => undefined);
+
+  await broadcastOrgEvent(c.env, orgId, {
+    type: 'rates:changed',
+    actorId: user.id,
+    actorName: user.name,
+  });
+
+  return c.json({ exchangeRates, ratesMeta });
+});
+
+// Exchange rates manual custom override update (D1 + KV)
 orgRoutes.put('/orgs/:orgId/rates', requireAuth, requireOrgRole('admin'), async (c) => {
   const orgId = c.get('orgId')!;
   const user = c.get('user');
@@ -591,26 +754,47 @@ orgRoutes.put('/orgs/:orgId/rates', requireAuth, requireOrgRole('admin'), async 
     .first<{ base_currency: string }>();
   if (!org) return c.json({ error: '分组不存在' }, 404);
 
+  const live = await getLiveRatesForBase(c.env, org.base_currency);
   const now = new Date().toISOString();
-  const stmts = body.rates
-    .filter((r) => r.from_currency && r.from_currency !== org.base_currency && r.rate > 0)
-    .map((r) =>
-      c.env.DB.prepare(
-        `INSERT OR REPLACE INTO exchange_rates (org_id, from_currency, to_currency, rate, updated_at)
-         VALUES (?, ?, ?, ?, ?)`
-      ).bind(orgId, r.from_currency.toUpperCase(), org.base_currency, Number(r.rate), now)
-    );
+  const customOverrides: Record<string, { rate: number; updated_at: string }> = {};
+
+  const validRates = body.rates.filter(
+    (r) => r.from_currency && r.from_currency.toUpperCase() !== org.base_currency && r.rate > 0
+  );
+
+  const stmts = validRates.map((r) => {
+    const code = r.from_currency.toUpperCase();
+    const numRate = Number(r.rate);
+    const liveRate = live.rates[code];
+    // Only pin as custom override when admin actually changed it from the live market rate
+    if (!liveRate || Math.abs(numRate - liveRate) > 1e-5) {
+      customOverrides[code] = { rate: numRate, updated_at: now };
+    }
+    return c.env.DB.prepare(
+      `INSERT OR REPLACE INTO exchange_rates (org_id, from_currency, to_currency, rate, updated_at)
+       VALUES (?, ?, ?, ?, ?)`
+    ).bind(orgId, code, org.base_currency, numRate, now);
+  });
 
   if (stmts.length > 0) {
     await c.env.DB.batch(stmts);
   }
 
+  await setOrgCustomRateOverrides(c.env, orgId, org.base_currency, customOverrides);
+
   const updated = await c.env.DB.prepare('SELECT * FROM exchange_rates WHERE org_id = ?')
     .bind(orgId)
     .all<ExchangeRateItem>();
 
-  await c.env.APP_KV.put(`rates:${orgId}`, JSON.stringify(updated.results), {
-    expirationTtl: 3600,
+  const { exchangeRates, ratesMeta } = await resolveOrgExchangeRates(
+    c.env,
+    orgId,
+    org.base_currency,
+    updated.results
+  );
+
+  await c.env.APP_KV.put(`rates:${orgId}`, JSON.stringify(exchangeRates), {
+    expirationTtl: 900,
   }).catch(() => undefined);
 
   await broadcastOrgEvent(c.env, orgId, {
@@ -619,7 +803,7 @@ orgRoutes.put('/orgs/:orgId/rates', requireAuth, requireOrgRole('admin'), async 
     actorName: user.name,
   });
 
-  return c.json({ exchangeRates: updated.results });
+  return c.json({ exchangeRates, ratesMeta });
 });
 
 // Audit logs
@@ -765,7 +949,7 @@ orgRoutes.post('/orgs/:orgId/members/add-friends', requireAuth, requireOrgRole('
 });
 
 // Sync full iCost preset categories non-destructively
-orgRoutes.post('/orgs/:orgId/categories/sync-presets', requireAuth, requireOrgRole('admin'), async (c) => {
+orgRoutes.post('/orgs/:orgId/categories/sync-presets', requireAuth, requireOrgRole('member'), async (c) => {
   const orgId = c.get('orgId')!;
   const actor = c.get('user');
   const added = await syncPresetCategoriesForOrg(c.env, orgId);

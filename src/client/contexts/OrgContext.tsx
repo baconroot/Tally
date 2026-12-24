@@ -8,7 +8,7 @@ import type {
   Organization,
   OrgMember,
 } from '@shared/types';
-import { api } from '@client/lib/api';
+import { api, ApiError } from '@client/lib/api';
 import { convertFromBase } from '@client/lib/format';
 import { type OnlineUser, useOrgRealtime } from '@client/lib/realtime';
 import { useToast } from '@client/components/Toast';
@@ -38,6 +38,13 @@ export interface TxTemplate {
   created_at: string;
 }
 
+export interface RatesMeta {
+  source: string;
+  fetched_at: string;
+  provider_updated_at?: string;
+  custom_currencies: string[];
+}
+
 export interface OrgBootstrapData {
   organization: Organization;
   members: OrgMember[];
@@ -46,6 +53,7 @@ export interface OrgBootstrapData {
   hideBalances: boolean;
   categories: Category[];
   exchangeRates: ExchangeRateItem[];
+  ratesMeta?: RatesMeta;
   pendingReimbursementCount: number;
   tags?: OrgTag[];
   templates?: TxTemplate[];
@@ -66,6 +74,7 @@ interface OrgContextValue {
   hideBalances: boolean;
   categories: Category[];
   exchangeRates: ExchangeRateItem[];
+  ratesMeta: RatesMeta | null;
   tags: OrgTag[];
   templates: TxTemplate[];
   pendingReimbursementCount: number;
@@ -91,6 +100,7 @@ const OrgContext = createContext<OrgContextValue>({
   hideBalances: false,
   categories: [],
   exchangeRates: [],
+  ratesMeta: null,
   tags: [],
   templates: [],
   pendingReimbursementCount: 0,
@@ -104,7 +114,7 @@ const OrgContext = createContext<OrgContextValue>({
 const ACTIVE_ORG_KEY = 'cocost_active_org';
 
 export function OrgProvider({ children }: { children: React.ReactNode }) {
-  const { user, organizations } = useAuth();
+  const { user, organizations, refetchAuth } = useAuth();
   const { toast } = useToast();
 
   const [activeOrgId, setActiveOrgIdState] = useState<string | null>(() =>
@@ -133,12 +143,23 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem(ACTIVE_ORG_KEY, id);
   };
 
-  const { data, isLoading, refetch } = useQuery<OrgBootstrapData>({
+  const { data, isLoading, error: bootstrapError, refetch } = useQuery<OrgBootstrapData>({
     queryKey: ['bootstrap', activeOrgId],
     queryFn: () => api.get<OrgBootstrapData>(`/api/orgs/${activeOrgId}/bootstrap`),
     enabled: Boolean(user && activeOrgId),
     staleTime: 15_000,
+    retry: (count, err) => {
+      if (err instanceof ApiError && (err.status === 403 || err.status === 404)) return false;
+      return count < 1;
+    },
   });
+
+  // If the current org was deleted or user was removed, refresh org list so we switch cleanly
+  useEffect(() => {
+    if (bootstrapError instanceof ApiError && (bootstrapError.status === 403 || bootstrapError.status === 404)) {
+      refetchAuth().catch(() => undefined);
+    }
+  }, [bootstrapError, refetchAuth]);
 
   const { connected: wsConnected, onlineUsers } = useOrgRealtime(
     activeOrgId,
@@ -172,6 +193,7 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
         hideBalances: data?.hideBalances ?? false,
         categories: data?.categories ?? [],
         exchangeRates: data?.exchangeRates ?? [],
+        ratesMeta: data?.ratesMeta ?? null,
         tags: data?.tags ?? [],
         templates: data?.templates ?? [],
         pendingReimbursementCount: data?.pendingReimbursementCount ?? 0,

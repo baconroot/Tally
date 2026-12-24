@@ -3,6 +3,7 @@ import { DEFAULT_CATEGORIES } from '@shared/defaults';
 import type { MemberPreview, Organization, OrgKind } from '@shared/types';
 import type { Env } from '../types';
 import { generateId } from './crypto';
+import { getLiveRatesForBase } from './rates';
 
 /**
  * Seeds default ledger, accounts, full iCost categories, and exchange rates for a space.
@@ -76,15 +77,17 @@ export async function bootstrapOrganization(
     );
   });
 
-  // 4. Default multi-currency exchange rates toward base currency
+  // 4. Live multi-currency exchange rates toward base currency
+  const liveSnapshot = await getLiveRatesForBase(env, baseCurrency).catch(() => null);
   for (const cur of CURRENCIES) {
     if (cur.code === baseCurrency) continue;
-    const rate = getDefaultExchangeRate(cur.code, baseCurrency);
+    const rate =
+      liveSnapshot?.rates[cur.code] ?? getDefaultExchangeRate(cur.code, baseCurrency);
     statements.push(
       env.DB.prepare(
         `INSERT OR REPLACE INTO exchange_rates (org_id, from_currency, to_currency, rate, updated_at)
          VALUES (?, ?, ?, ?, ?)`
-      ).bind(orgId, cur.code, baseCurrency, rate, now)
+      ).bind(orgId, cur.code, baseCurrency, rate, liveSnapshot?.fetched_at || now)
     );
   }
 
