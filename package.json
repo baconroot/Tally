@@ -10,10 +10,10 @@
     "build": "vite build",
     "preview": "vite build && WRANGLER_HIDE_BANNER=true wrangler dev --port 8787",
     "typecheck": "tsc --noEmit",
-    "db:migrate:local": "WRANGLER_HIDE_BANNER=true wrangler d1 migrations apply cocost-db --local",
-    "db:migrate:remote": "WRANGLER_HIDE_BANNER=true wrangler d1 migrations apply cocost-db --remote",
+    "db:migrate:local": "WRANGLER_HIDE_BANNER=true wrangler d1 migrations apply tally-db --local",
+    "db:migrate:remote": "WRANGLER_HIDE_BANNER=true wrangler d1 migrations apply tally-db --remote",
     "deploy": "vite build && WRANGLER_HIDE_BANNER=true wrangler deploy",
-    "deploy:pages": "vite build && WRANGLER_HIDE_BANNER=true wrangler pages deploy dist/client --project-name tally"
+    "deploy:pages": "vite build && WRANGLER_HIDE_BANNER=true wrangler pages deploy dist/client --project-name tally-book --branch main"
   },
   "dependencies": {
     "@icon-park/react": "^1.4.2",

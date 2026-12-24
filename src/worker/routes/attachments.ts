@@ -4,6 +4,7 @@ import type { AppVariables, Env } from '../types';
 import { requireAuth, requireOrgRole } from '../lib/auth';
 import { generateId } from '../lib/crypto';
 import { broadcastOrgEvent } from '../lib/realtime';
+import { deleteBlob, getBlob, putBlob } from '../lib/storage';
 
 const attachmentRoutes = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
@@ -48,8 +49,8 @@ attachmentRoutes.post('/avatars/me', requireAuth, async (c) => {
 
   const ext = extForMime(file.type);
   const key = `avatars/users/${user.id}/${generateId('avt')}.${ext}`;
-  await c.env.RECEIPTS_R2.put(key, await file.arrayBuffer(), {
-    httpMetadata: { contentType: file.type },
+  await putBlob(c.env, key, await file.arrayBuffer(), {
+    contentType: file.type,
     customMetadata: { userId: user.id },
   });
 
@@ -57,7 +58,7 @@ attachmentRoutes.post('/avatars/me', requireAuth, async (c) => {
   if (user.avatar_url && user.avatar_url.startsWith('/api/avatars/')) {
     const oldKey = user.avatar_url.slice('/api/avatars/'.length);
     if (oldKey.startsWith(`avatars/users/${user.id}/`)) {
-      c.env.RECEIPTS_R2.delete(oldKey).catch(() => undefined);
+      deleteBlob(c.env, oldKey).catch(() => undefined);
     }
   }
 
@@ -101,15 +102,15 @@ attachmentRoutes.post(
 
     const ext = extForMime(file.type);
     const key = `avatars/orgs/${orgId}/${generateId('gav')}.${ext}`;
-    await c.env.RECEIPTS_R2.put(key, await file.arrayBuffer(), {
-      httpMetadata: { contentType: file.type },
+    await putBlob(c.env, key, await file.arrayBuffer(), {
+      contentType: file.type,
       customMetadata: { orgId },
     });
 
     if (prev?.avatar_url && prev.avatar_url.startsWith('/api/avatars/')) {
       const oldKey = prev.avatar_url.slice('/api/avatars/'.length);
       if (oldKey.startsWith(`avatars/orgs/${orgId}/`)) {
-        c.env.RECEIPTS_R2.delete(oldKey).catch(() => undefined);
+        deleteBlob(c.env, oldKey).catch(() => undefined);
       }
     }
 
@@ -147,13 +148,13 @@ attachmentRoutes.get('/avatars/*', requireAuth, async (c) => {
     return c.json({ error: '无权访问该资源' }, 403);
   }
 
-  const obj = await c.env.RECEIPTS_R2.get(key);
+  const obj = await getBlob(c.env, key);
   if (!obj) return c.json({ error: '头像不存在' }, 404);
 
   const headers = new Headers();
-  obj.writeHttpMetadata(headers);
+  headers.set('Content-Type', obj.contentType);
   headers.set('Cache-Control', 'private, max-age=31536000, immutable');
-  headers.set('ETag', obj.httpEtag);
+  if (obj.etag) headers.set('ETag', obj.etag);
   return new Response(obj.body, { headers });
 });
 
@@ -189,8 +190,8 @@ attachmentRoutes.post(
     const key = `receipts/${orgId}/${generateId('att')}.${ext}`;
     const arrayBuffer = await file.arrayBuffer();
 
-    await c.env.RECEIPTS_R2.put(key, arrayBuffer, {
-      httpMetadata: { contentType: file.type },
+    await putBlob(c.env, key, arrayBuffer, {
+      contentType: file.type,
       customMetadata: { orgId, originalName: file.name },
     });
 
@@ -223,13 +224,13 @@ attachmentRoutes.get(
       return c.json({ error: '无权访问该资源' }, 403);
     }
 
-    const obj = await c.env.RECEIPTS_R2.get(key);
+    const obj = await getBlob(c.env, key);
     if (!obj) return c.json({ error: '票据不存在' }, 404);
 
     const headers = new Headers();
-    obj.writeHttpMetadata(headers);
+    headers.set('Content-Type', obj.contentType);
     headers.set('Cache-Control', 'private, max-age=86400');
-    headers.set('ETag', obj.httpEtag);
+    if (obj.etag) headers.set('ETag', obj.etag);
     return new Response(obj.body, { headers });
   }
 );

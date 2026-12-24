@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "cocost",
+  "name": "tally",
   "main": "src/worker/index.ts",
   "compatibility_date": "2025-02-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -13,23 +13,24 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "cocost-db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_name": "tally-db",
+      "database_id": "f50b3ad2-af76-464a-b583-60c6ef7557d6",
       "migrations_dir": "migrations"
     }
   ],
   "kv_namespaces": [
     {
       "binding": "APP_KV",
-      "id": "00000000000000000000000000000000"
+      "id": "8cea2fa340494ccc938fab8a96364659"
     }
   ],
-  "r2_buckets": [
-    {
-      "binding": "RECEIPTS_R2",
-      "bucket_name": "cocost-receipts"
-    }
-  ],
+  // Optional: once R2 is enabled in Cloudflare Dashboard, uncomment to route avatars/receipts/backups to R2
+  // "r2_buckets": [
+  //   {
+  //     "binding": "RECEIPTS_R2",
+  //     "bucket_name": "tally-receipts"
+  //   }
+  // ],
   "durable_objects": {
     "bindings": [
       {

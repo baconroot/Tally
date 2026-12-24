@@ -27,6 +27,7 @@ import {
   syncPresetCategoriesForOrg,
 } from '../lib/orgBootstrap';
 import { broadcastOrgEvent, writeAuditLog } from '../lib/realtime';
+import { getBlob, listBlobs, putBlob } from '../lib/storage';
 
 const orgRoutes = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
@@ -638,19 +639,17 @@ orgRoutes.get('/orgs/:orgId/audit-logs', requireAuth, requireOrgRole('viewer'), 
   return c.json({ logs: res.results });
 });
 
-// R2 Snapshot Backups
+// Cloud Snapshot Backups (R2 or KV fallback)
 orgRoutes.get('/orgs/:orgId/backups', requireAuth, requireOrgRole('admin'), async (c) => {
   const orgId = c.get('orgId')!;
   const prefix = `backups/${orgId}/`;
-  const listed = await c.env.RECEIPTS_R2.list({ prefix, limit: 30 });
-  const backups = listed.objects
-    .map((obj) => ({
-      key: obj.key,
-      name: obj.key.slice(prefix.length),
-      size: obj.size,
-      uploaded: obj.uploaded.toISOString(),
-    }))
-    .sort((a, b) => b.uploaded.localeCompare(a.uploaded));
+  const listed = await listBlobs(c.env, prefix, 30);
+  const backups = listed.map((obj) => ({
+    key: obj.key,
+    name: obj.key.slice(prefix.length),
+    size: obj.size,
+    uploaded: obj.uploaded,
+  }));
   return c.json({ backups });
 });
 
@@ -690,8 +689,8 @@ orgRoutes.post('/orgs/:orgId/backups', requireAuth, requireOrgRole('admin'), asy
     2
   );
 
-  await c.env.RECEIPTS_R2.put(key, payload, {
-    httpMetadata: { contentType: 'application/json; charset=utf-8' },
+  await putBlob(c.env, key, payload, {
+    contentType: 'application/json; charset=utf-8',
   });
 
   await writeAuditLog(c.env, {
@@ -712,7 +711,7 @@ orgRoutes.get('/orgs/:orgId/backups/:name', requireAuth, requireOrgRole('admin')
   if (!name || name.includes('..') || name.includes('/')) {
     return c.json({ error: '文件名无效' }, 400);
   }
-  const obj = await c.env.RECEIPTS_R2.get(`backups/${orgId}/${name}`);
+  const obj = await getBlob(c.env, `backups/${orgId}/${name}`);
   if (!obj) return c.json({ error: '备份不存在' }, 404);
   return new Response(obj.body, {
     headers: {

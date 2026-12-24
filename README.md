@@ -6,7 +6,11 @@
 
 <p align="center">
   支持个人多账本与多人分组协同的记账 Web / PWA 应用。<br />
-  适配桌面端与手机端，基于 Cloudflare Workers、Pages、D1、KV、R2 与 Durable Objects 构建。
+  适配桌面端与手机端，基于 Cloudflare Workers、Pages、D1、KV 与 Durable Objects 构建。
+</p>
+
+<p align="center">
+  <a href="https://tally-book-daf.pages.dev"><strong>在线访问 → tally-book-daf.pages.dev</strong></a>
 </p>
 
 ---
@@ -33,22 +37,21 @@ npm run dev
 
 ## 部署到 Cloudflare
 
-后端（Worker + Durable Objects + Cron）和前端（Cloudflare Pages）均可在 Cloudflare 免费套餐下运行：
+后端（Worker + Durable Objects + Cron）和前端（Cloudflare Pages）均可在 Cloudflare 免费套餐下运行；头像、票据与快照在未开通 R2 时自动使用 KV 二进制存储，开通 R2 后取消 `wrangler.jsonc` 中的 `r2_buckets` 注释即可无缝切换：
 
 ```bash
 # 1. 登录 Cloudflare 并创建存储资源
 npx wrangler login
-npx wrangler d1 create cocost-db
+npx wrangler d1 create tally-db
 npx wrangler kv namespace create APP_KV
-npx wrangler r2 bucket create cocost-receipts
 
-# 2. 将返回的 D1 database_id 和 KV id 填入 wrangler.jsonc 后，同步表结构并部署 Worker
+# 2. 将返回的 D1 database_id 和 KV id 填入 wrangler.jsonc，同步表结构并部署 Worker
 npm run db:migrate:remote
 npm run deploy
 
-# 3. 构建并部署到 Cloudflare Pages（通过 Service Binding API_WORKER 代理 /api 与 /ws）
-npm run build
-npx wrangler pages deploy dist/client --project-name tally
+# 3. 创建并部署 Cloudflare Pages（在 Pages 设置中绑定 Service Binding：API_WORKER -> tally）
+npx wrangler pages project create tally-book --production-branch=main
+npm run deploy:pages
 ```
 
 ## 技术栈
