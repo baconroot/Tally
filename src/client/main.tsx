@@ -10,19 +10,23 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
       .then((reg) => reg.update().catch(() => undefined))
       .catch(() => undefined);
 
-    // Self-heal once if an older cached HTML referenced a replaced CSS bundle after a deploy
-    const links = Array.from(
-      document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"][href^="/assets/"]')
+    // Self-heal once if browser HTTP disk cache ever held a broken stylesheet across deploys
+    const hasAppCss = Boolean(
+      getComputedStyle(document.documentElement).getPropertyValue('--ink').trim()
     );
-    const missingCss = links.length > 0 && links.every((l) => !l.sheet);
-    if (missingCss && !sessionStorage.getItem('tally_css_reloaded')) {
+    if (!hasAppCss && !sessionStorage.getItem('tally_css_reloaded')) {
       sessionStorage.setItem('tally_css_reloaded', '1');
-      caches
-        ?.keys()
-        .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
-        .catch(() => undefined)
-        .finally(() => window.location.reload());
-    } else if (!missingCss) {
+      const cssHrefs = Array.from(
+        document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"][href^="/assets/"]')
+      ).map((l) => l.href);
+      Promise.all([
+        ...cssHrefs.map((href) => fetch(href, { cache: 'reload' }).catch(() => undefined)),
+        caches
+          ?.keys()
+          .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+          .catch(() => undefined),
+      ]).finally(() => window.location.reload());
+    } else if (hasAppCss) {
       sessionStorage.removeItem('tally_css_reloaded');
     }
   });
