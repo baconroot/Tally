@@ -1,0 +1,300 @@
+@import "tailwindcss";
+
+:root {
+  /* Exact iCost macOS / iOS light palette */
+  --bg: #f4f4f4;
+  --surface: #ffffff;
+  --surface-2: #f7f7f8;
+  --surface-3: #f0f0f2;
+  --surface-hover: #f2f2f5;
+  --border: #f0f0f2;
+  --border-strong: #e2e2e6;
+  --ink: #1d1d1f;
+  --ink-2: #66666b;
+  --ink-3: #9999a0;
+
+  /* Standard iOS / iCost interactive blue */
+  --accent: #007dff;
+  --accent-soft: #eef5ff;
+  --accent-circle: #007dff;
+  --primary: #007dff;
+  --primary-fg: #ffffff;
+
+  /* Tally signature Cheese / Egg-Yolk Gold (echoes the wallet logo) */
+  --brand: #ec9b1b;
+  --brand-soft: #fff8e6;
+
+  /* Original iCost bright golden-amber for semantic data accents (Net Worth, Accounts, Section Badges) */
+  --icost-yellow: #f5bc1c;
+  --icost-amber: #f5b427;
+  --icost-coral: #df6e5b;
+  --icost-coral-bright: #ee5a4a;
+  --icost-green: #52bc6c;
+  --icost-green-bright: #2ec04f;
+
+  --expense-cn: #df6e5b;
+  --income-cn: #52bc6c;
+  --expense-intl: #1d1d1f;
+  --income-intl: #52bc6c;
+  --amber: #f5b427;
+
+  --glass: rgba(255, 255, 255, 0.9);
+  --glass-border: #ececee;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.dark {
+  --bg: #111113;
+  --surface: #1c1c1e;
+  --surface-2: #252528;
+  --surface-3: #2e2e32;
+  --surface-hover: #2c2c30;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --ink: #f5f5f7;
+  --ink-2: #aeaeb2;
+  --ink-3: #86868b;
+
+  --accent: #0a84ff;
+  --accent-soft: rgba(10, 132, 255, 0.16);
+  --accent-circle: #0a84ff;
+  --primary: #0a84ff;
+  --primary-fg: #ffffff;
+
+  --brand: #f7bd3e;
+  --brand-soft: rgba(247, 189, 62, 0.16);
+  --icost-yellow: #f5c242;
+  --icost-amber: #f5c242;
+  --icost-coral: #e57461;
+  --icost-coral-bright: #ff695b;
+  --icost-green: #52cc72;
+  --icost-green-bright: #32d75b;
+
+  --expense-cn: #e57461;
+  --income-cn: #52cc72;
+  --expense-intl: #f5f5f7;
+  --income-intl: #52cc72;
+  --amber: #f5c242;
+
+  --glass: rgba(28, 28, 30, 0.9);
+  --glass-border: rgba(255, 255, 255, 0.08);
+}
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    overscroll-behavior: none;
+    background-color: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: var(--bg);
+    color: var(--ink);
+    overscroll-behavior: none;
+  }
+
+  @media (pointer: coarse) {
+    input,
+    textarea,
+    select {
+      font-size: 16px;
+    }
+  }
+
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+}
+
+/* Layered component classes so Tailwind v4 utility classes (pb-*, p-*, etc.) are NEVER clobbered */
+@layer components {
+  .icost-card,
+  .apple-card {
+    background-color: var(--surface);
+    border-radius: 14px;
+  }
+
+  /* True Apple / iCost inset hairline separators (never bleed into rounded card edges) */
+  .icost-inset-list > * + *,
+  .icost-inset-list-icon > * + *,
+  .icost-inset-list-avatar > * + * {
+    position: relative;
+  }
+
+  .icost-inset-list > * + *::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 16px;
+    right: 16px;
+    height: 1px;
+    background-color: var(--border);
+    pointer-events: none;
+  }
+
+  .icost-inset-list-icon > * + *::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 52px;
+    right: 16px;
+    height: 1px;
+    background-color: var(--border);
+    pointer-events: none;
+  }
+
+  .icost-inset-list-avatar > * + *::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 64px;
+    right: 16px;
+    height: 1px;
+    background-color: var(--border);
+    pointer-events: none;
+  }
+
+  .icost-tile {
+    background-color: var(--surface-2);
+    border-radius: 10px;
+  }
+
+  .icost-seg {
+    background-color: var(--surface-3);
+    border-radius: 10px;
+    padding: 2px;
+  }
+
+  .icost-seg-active {
+    background-color: var(--surface);
+    color: var(--ink);
+    font-weight: 600;
+    border-radius: 8px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  }
+
+  .glass-bar {
+    background-color: var(--glass);
+    backdrop-filter: blur(22px) saturate(180%);
+    -webkit-backdrop-filter: blur(22px) saturate(180%);
+  }
+
+  .pressable {
+    transition: transform 130ms var(--ease-out), background-color 140ms ease, opacity 140ms ease, color 140ms ease;
+  }
+
+  .pressable:active {
+    transform: scale(0.97);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .hover-row:hover {
+      background-color: var(--surface-2);
+    }
+    .hover-subtle:hover {
+      opacity: 0.82;
+    }
+  }
+
+  .modal-pop {
+    opacity: 1;
+    transform: scale(1);
+    transition: transform 190ms var(--ease-out), opacity 170ms var(--ease-out);
+  }
+
+  @starting-style {
+    .modal-pop {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+
+  .drawer-up {
+    transform: translateY(0);
+    transition: transform 260ms var(--ease-sheet);
+  }
+
+  @starting-style {
+    .drawer-up {
+      transform: translateY(100%);
+    }
+  }
+
+  .drawer-right {
+    transform: translateX(0);
+    transition: transform 240ms var(--ease-sheet);
+  }
+
+  @starting-style {
+    .drawer-right {
+      transform: translateX(100%);
+    }
+  }
+
+  /* Ensure IconPark spans inherit crisp vertical centering without overriding fixed pixel svg sizes */
+  .i-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    line-height: 0;
+    vertical-align: middle;
+  }
+
+  .i-icon svg {
+    display: block;
+  }
+}
+
+@layer utilities {
+  .num {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+  }
+
+  .sheet-scroll {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .safe-top {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  .safe-bottom {
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pressable,
+  .modal-pop,
+  .drawer-up,
+  .drawer-right {
+    transition-duration: 0.01ms !important;
+  }
+}

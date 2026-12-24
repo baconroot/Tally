@@ -1,0 +1,60 @@
+<p align="center">
+  <img src="assets/readme-cover.png" alt="Tally" width="100%" />
+</p>
+
+<h1 align="center">Tally</h1>
+
+<p align="center">
+  支持个人多账本与多人分组协同的记账 Web / PWA 应用。<br />
+  适配桌面端与手机端，基于 Cloudflare Workers、Pages、D1、KV、R2 与 Durable Objects 构建。
+</p>
+
+---
+
+## 功能
+
+- **个人与多人分组**：每个账号自带独立的个人空间（支持多账本），同时可像微信一样加好友、拉群创建多个多人分组，各分组的数据、成员、头像和币种完全隔离。
+- **记账与日历**：支持支出、收入、转账、退款冲抵，内置四则运算计算器键盘、二级分类管理（IconPark 线性图标 + Emoji）、多标签、模板、小票附件（R2）与收支日历。
+- **资产与清算**：多币种账户管理与余额校准；多人分组内置**垫付报销核销**与 **AA / 按额 / 按比例分摊平账**，自动计算最少转账次数。
+- **统计报表**：按月 / 按年查看收支柱状图、分类环形图、净资产趋势、成员支出排行与多币种汇总。
+- **实时同步与备份**：通过 Durable Objects WebSocket 实现多端毫秒级同步与在线状态；支持 CSV 导入导出、周期自动记账（Cron）、操作日志、回收站恢复与 R2 云端快照备份。
+
+## 本地运行
+
+需要 Node.js 20+：
+
+```bash
+npm install
+npm run db:migrate:local
+npm run dev
+```
+
+打开 `http://localhost:5173` 即可使用（Vite 将 `/api` 和 `/ws` 代理至本地 Wrangler 端口 `8787`）。
+
+## 部署到 Cloudflare
+
+后端（Worker + Durable Objects + Cron）和前端（Cloudflare Pages）均可在 Cloudflare 免费套餐下运行：
+
+```bash
+# 1. 登录 Cloudflare 并创建存储资源
+npx wrangler login
+npx wrangler d1 create cocost-db
+npx wrangler kv namespace create APP_KV
+npx wrangler r2 bucket create cocost-receipts
+
+# 2. 将返回的 D1 database_id 和 KV id 填入 wrangler.jsonc 后，同步表结构并部署 Worker
+npm run db:migrate:remote
+npm run deploy
+
+# 3. 构建并部署到 Cloudflare Pages（通过 Service Binding API_WORKER 代理 /api 与 /ws）
+npm run build
+npx wrangler pages deploy dist/client --project-name tally
+```
+
+## 技术栈
+
+| 模块 | 方案 |
+| :--- | :--- |
+| 前端 | React 19 · TypeScript · Tailwind CSS v4 · TanStack Query · Recharts · IconPark |
+| 后端 | Hono · Zod · Cloudflare Workers & Pages Functions |
+| 存储与同步 | Cloudflare D1（账单/关系数据）· KV（会话与汇率缓存）· R2（头像/票据/备份）· Durable Objects（实时同步） |
