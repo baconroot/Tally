@@ -500,7 +500,7 @@ export function AssetsPage({
                       <ArrowUp theme="outline" size="14" strokeWidth={3.8} />
                     </span>
                     <div className="min-w-0">
-                      <div className="text-[12px] text-[var(--ink-2)]">AA待结</div>
+                      <div className="text-[12px] text-[var(--ink-2)]">分摊待结</div>
                       <div className="num truncate text-[15px] font-bold text-[var(--ink)]">
                         {formatMoney(toDisplayCents(totalSplitTransferBase), displayCurrency)}
                       </div>

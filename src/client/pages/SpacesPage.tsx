@@ -348,7 +348,7 @@ export function SpacesPage({ onEnterLedger }: { onEnterLedger: () => void }) {
                 <span className="font-semibold text-[var(--ink)]">
                   多人账本 · 分组 ({groupSpaces.length})
                 </span>
-                <span className="text-[var(--ink-3)]">多人实时同步 · 报销 / AA</span>
+                <span className="text-[var(--ink-3)]">多人实时同步</span>
               </div>
 
               {groupSpaces.length === 0 ? (

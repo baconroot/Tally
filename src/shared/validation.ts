@@ -146,7 +146,7 @@ export const settleDebtSchema = z.object({
   to_user_id: z.string().min(1),
   ledger_id: z.string().min(1),
   amount_base_cents: z.number().int().positive(),
-  note: z.string().max(300).optional().default('AA 分摊平账'),
+  note: z.string().max(300).optional().default('分摊平账'),
   occurred_at: z.string().optional(),
 });
 

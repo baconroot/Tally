@@ -70,7 +70,7 @@ export function TransactionDetail({
         : tx.type === 'reimbursement_payout'
           ? '报销核销打款'
           : tx.type === 'debt_settlement'
-            ? 'AA 平账'
+            ? '分摊平账'
             : category?.name || '未分类';
 
   const fundingLabel =

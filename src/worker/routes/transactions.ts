@@ -875,14 +875,14 @@ txRoutes.post('/orgs/:orgId/settle-debt', requireAuth, requireOrgRole('member'),
     action: 'settle',
     entityType: 'transaction',
     entityId: txId,
-    summary: `AA 平账 ${org.base_currency} ${(amount_base_cents / 100).toFixed(2)}`,
+    summary: `分摊平账 ${org.base_currency} ${(amount_base_cents / 100).toFixed(2)}`,
   });
 
   await broadcastOrgEvent(c.env, orgId, {
     type: 'tx:changed',
     actorId: user.id,
     actorName: user.name,
-    summary: `${user.name} 记录了一笔 AA 平账`,
+    summary: `${user.name} 记录了一笔分摊平账`,
     entityId: txId,
   });
 

@@ -329,7 +329,7 @@ export function StatsPage() {
                   )}
                 />
                 <KpiTile
-                  label={isPersonal ? '月预算' : 'AA 分摊'}
+                  label={isPersonal ? '月预算' : '成员分摊'}
                   value={formatMoney(
                     toDisplayCents(
                       isPersonal ? summary?.budget_base_cents ?? 0 : summary?.split_base_cents ?? 0
@@ -474,7 +474,7 @@ export function StatsPage() {
                   value={formatMoney(toDisplayCents(summary?.transfer_base_cents ?? 0), displayCurrency)}
                 />
                 <KpiTile
-                  label="AA 平账"
+                  label="分摊平账"
                   value={formatMoney(toDisplayCents(summary?.settlement_base_cents ?? 0), displayCurrency)}
                 />
                 <KpiTile label="活跃成员" value={`${byMember.filter((m) => m.count > 0).length} 人`} />
@@ -551,7 +551,7 @@ export function StatsPage() {
                             <div className="num truncate text-[11.5px] text-[var(--ink-3)]">
                               {m.count} 笔
                               {m.split_consumed_base_cents > 0 &&
-                                ` · AA ${formatMoney(toDisplayCents(m.split_consumed_base_cents), displayCurrency)}`}
+                                ` · 分摊 ${formatMoney(toDisplayCents(m.split_consumed_base_cents), displayCurrency)}`}
                               {m.advance_pending_base_cents > 0 &&
                                 ` · 待报 ${formatMoney(toDisplayCents(m.advance_pending_base_cents), displayCurrency)}`}
                             </div>
