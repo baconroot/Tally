@@ -77,7 +77,7 @@ type SettingsSection =
   | 'trash';
 
 const ROLE_LABELS: Record<OrgRole, string> = {
-  owner: '所有者',
+  owner: '创建者',
   admin: '管理员',
   member: '成员',
   viewer: '只读',
@@ -1362,8 +1362,8 @@ export function SettingsPage({
                     <div className="text-[12px] text-[var(--ink-3)]">{m.email}</div>
                   </div>
                 </div>
-                {isAdmin && m.role !== 'owner' && m.user_id !== user?.id ? (
-                  <div className="flex items-center gap-1.5">
+                {isAdmin && m.role !== 'owner' && m.user_id !== user?.id && (isOwner || m.role !== 'admin') ? (
+                  <div className="flex shrink-0 items-center gap-1.5">
                     <ICostSelect
                       variant="pill"
                       align="right"
@@ -1388,7 +1388,6 @@ export function SettingsPage({
                     />
                     <button
                       type="button"
-                      title="移出分组"
                       onClick={() =>
                         setConfirmState({
                           kind: 'remove_member',
@@ -1396,13 +1395,19 @@ export function SettingsPage({
                           name: m.nickname || m.name,
                         })
                       }
-                      className="pressable flex h-7 w-7 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--ink-3)] hover:bg-[var(--icost-coral)]/12 hover:text-[var(--icost-coral-bright)]"
+                      className="pressable rounded-[8px] bg-[var(--icost-coral)]/10 px-2.5 py-1 text-[12px] font-medium text-[var(--icost-coral-bright)] hover:bg-[var(--icost-coral)]/18"
                     >
-                      <Delete theme="outline" size="13" strokeWidth={3.4} />
+                      移出
                     </button>
                   </div>
                 ) : (
-                  <span className="rounded-md bg-[var(--surface-2)] px-2 py-0.5 text-[12px] text-[var(--ink-2)]">
+                  <span
+                    className={`rounded-md px-2 py-0.5 text-[12px] font-medium ${
+                      m.role === 'owner'
+                        ? 'bg-[var(--brand-soft)] text-[var(--brand)]'
+                        : 'bg-[var(--surface-2)] text-[var(--ink-2)]'
+                    }`}
+                  >
                     {ROLE_LABELS[m.role]}
                   </span>
                 )}

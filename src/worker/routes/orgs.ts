@@ -529,6 +529,31 @@ orgRoutes.post('/orgs/:orgId/leave', requireAuth, requireOrgRole('viewer'), asyn
   return c.json({ ok: true });
 });
 
+// List all members of an organization (lightweight endpoint for Group Members modal)
+orgRoutes.get('/orgs/:orgId/members', requireAuth, requireOrgRole('viewer'), async (c) => {
+  const orgId = c.get('orgId')!;
+  const orgRole = c.get('orgRole')!;
+  const [org, membersRes] = await Promise.all([
+    c.env.DB.prepare('SELECT id, name, kind FROM organizations WHERE id = ?')
+      .bind(orgId)
+      .first<{ id: string; name: string; kind?: string }>(),
+    c.env.DB.prepare(
+      `SELECT m.id, m.org_id, m.user_id, m.role, m.nickname, m.joined_at, u.name, u.email, u.avatar_color, u.avatar_url
+       FROM org_members m JOIN users u ON u.id = m.user_id
+       WHERE m.org_id = ?
+       ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'member' THEN 2 ELSE 3 END, m.joined_at ASC`
+    )
+      .bind(orgId)
+      .all<OrgMember>(),
+  ]);
+  if (!org) return c.json({ error: '分组不存在' }, 404);
+  return c.json({
+    members: membersRes.results,
+    role: orgRole,
+    kind: org.kind === 'personal' ? 'personal' : 'group',
+  });
+});
+
 // Update member role / nickname
 orgRoutes.patch('/orgs/:orgId/members/:memberUserId', requireAuth, requireOrgRole('admin'), async (c) => {
   const orgId = c.get('orgId')!;
@@ -614,6 +639,9 @@ orgRoutes.delete('/orgs/:orgId/members/:memberUserId', requireAuth, requireOrgRo
   if (!target) return c.json({ error: '成员不存在' }, 404);
   if (target.role === 'owner') {
     return c.json({ error: '创建者不可直接退出，请先转让所有权或删除分组' }, 400);
+  }
+  if (targetUserId !== actor.id && actorRole !== 'owner' && target.role === 'admin') {
+    return c.json({ error: '仅分组创建者可移出管理员' }, 403);
   }
 
   await c.env.DB.prepare('DELETE FROM org_members WHERE id = ?').bind(target.id).run();

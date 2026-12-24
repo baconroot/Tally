@@ -8,6 +8,7 @@ import {
   Edit,
   Logout,
   PeoplePlusOne,
+  Peoples,
   PeoplesTwo,
   Plus,
   Search,
@@ -24,6 +25,7 @@ import { api } from '@client/lib/api';
 import { useAuth } from '@client/contexts/AuthContext';
 import { useOrg } from '@client/contexts/OrgContext';
 import { GroupAvatar, UserAvatar } from '@client/components/GroupAvatar';
+import { GroupMembersModal } from '@client/components/GroupMembersModal';
 import { ConfirmActionModal, ICostSelect } from '@client/components/ICostPickers';
 import { GroupEditModal, UserProfileModal } from '@client/components/ProfileEditModal';
 import { useToast } from '@client/components/Toast';
@@ -51,6 +53,7 @@ export function SpacesPage({ onEnterLedger }: { onEnterLedger: () => void }) {
   const [groupCurrency, setGroupCurrency] = useState('CNY');
   const [creatingGroup, setCreatingGroup] = useState(false);
   const [editingGroup, setEditingGroup] = useState<Organization | null>(null);
+  const [membersModalGroup, setMembersModalGroup] = useState<Organization | null>(null);
   const [editingProfile, setEditingProfile] = useState(false);
   const [groupAction, setGroupAction] = useState<{
     kind: 'delete' | 'leave';
@@ -348,29 +351,74 @@ export function SpacesPage({ onEnterLedger }: { onEnterLedger: () => void }) {
                   {groupSpaces.map((group) => {
                     const active = group.id === activeOrgId;
                     const canEdit = group.role === 'owner' || group.role === 'admin';
+                    const previewNames = (group.member_previews ?? []).map((p) => p.name);
+                    const totalMembers = group.member_count || previewNames.length || 1;
                     return (
                       <div
                         key={group.id}
                         onClick={() => switchAndOpen(group.id)}
                         role="button"
                         tabIndex={0}
-                        className={`pressable flex w-full cursor-pointer items-center justify-between px-4 py-3 text-left transition-colors ${
+                        className={`pressable flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3.5 text-left transition-colors ${
                           active ? 'bg-[#F4F7FC] dark:bg-white/[0.06]' : 'hover-row'
                         }`}
                       >
                         <div className="flex min-w-0 items-center gap-3">
                           <GroupAvatar org={group} size="lg" />
                           <div className="min-w-0">
-                            <div className="truncate text-[15px] font-semibold text-[var(--ink)]">
-                              {group.name}
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-[15px] font-semibold text-[var(--ink)]">
+                                {group.name}
+                              </span>
+                              {group.role === 'owner' && (
+                                <span className="shrink-0 rounded-[5px] bg-[var(--brand-soft)] px-1.5 py-[1px] text-[10px] font-medium text-[var(--brand)]">
+                                  创建者
+                                </span>
+                              )}
                             </div>
                             <div className="num mt-0.5 truncate text-[12px] text-[var(--ink-3)]">
-                              {group.member_count || 1} 人 · {group.ledger_count || 1} 个账本 ·{' '}
+                              {totalMembers} 人 · {group.ledger_count || 1} 个账本 ·{' '}
                               {group.base_currency}
                             </div>
+                            {previewNames.length > 0 && (
+                              <div className="mt-1 flex items-center gap-1.5">
+                                <div className="flex -space-x-1.5">
+                                  {(group.member_previews ?? []).slice(0, 4).map((p) => (
+                                    <span
+                                      key={p.user_id}
+                                      className="inline-flex rounded-full ring-[1.5px] ring-[var(--surface)]"
+                                    >
+                                      <UserAvatar
+                                        name={p.name}
+                                        avatarColor={p.avatar_color}
+                                        avatarUrl={p.avatar_url}
+                                        size="xs"
+                                        className="!h-4 !w-4 !text-[9px]"
+                                      />
+                                    </span>
+                                  ))}
+                                </div>
+                                <span className="truncate text-[11.5px] text-[var(--ink-2)]">
+                                  {previewNames.slice(0, 3).join('、')}
+                                  {totalMembers > 3 ? ` 等 ${totalMembers} 人` : ''}
+                                </span>
+                              </div>
+                            )}
                           </div>
                         </div>
                         <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            title="查看与管理分组成员"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setMembersModalGroup(group);
+                            }}
+                            className="pressable inline-flex h-7 items-center gap-1 rounded-full bg-[var(--surface-2)] px-2.5 text-[12px] font-medium text-[var(--ink-2)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
+                          >
+                            <Peoples theme="outline" size="13" strokeWidth={3.4} />
+                            <span>成员</span>
+                          </button>
                           {canEdit && (
                             <button
                               type="button"
@@ -718,6 +766,18 @@ export function SpacesPage({ onEnterLedger }: { onEnterLedger: () => void }) {
         open={Boolean(editingGroup)}
         org={editingGroup}
         onClose={() => setEditingGroup(null)}
+      />
+      <GroupMembersModal
+        open={Boolean(membersModalGroup)}
+        org={membersModalGroup}
+        onClose={() => setMembersModalGroup(null)}
+        onGroupRemoved={(removedId) => {
+          if (activeOrgId === removedId) {
+            const fallback =
+              personalSpaces[0] || organizations.find((o) => o.id !== removedId);
+            if (fallback) setActiveOrgId(fallback.id);
+          }
+        }}
       />
       <ConfirmActionModal
         open={Boolean(groupAction)}

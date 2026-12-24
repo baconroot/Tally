@@ -78,6 +78,7 @@ export function useOrgRealtime(
             msg.type === 'rates:changed'
           ) {
             queryClient.invalidateQueries({ queryKey: ['bootstrap', orgId] });
+            queryClient.invalidateQueries({ queryKey: ['org-members', orgId] });
             queryClient.invalidateQueries({ queryKey: ['clearing', orgId] });
             queryClient.invalidateQueries({ queryKey: ['stats', orgId] });
             queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });

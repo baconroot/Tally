@@ -173,9 +173,14 @@ export function OrgSwitcher({
                                 <div className="truncate text-[14.5px] font-semibold text-[var(--ink)]">
                                   {item.name}
                                 </div>
-                                <div className="num text-[12px] text-[var(--ink-3)]">
-                                  {item.base_currency} · {item.member_count || 1}人 ·{' '}
-                                  {item.ledger_count || 1}个账本
+                                <div className="num truncate text-[12px] text-[var(--ink-3)]">
+                                  {item.base_currency} · {item.member_count || 1}人
+                                  {item.member_previews && item.member_previews.length > 0
+                                    ? `（${item.member_previews
+                                        .slice(0, 3)
+                                        .map((p) => p.name)
+                                        .join('、')}${(item.member_count || 0) > 3 ? '等' : ''}）`
+                                    : ''}
                                 </div>
                               </div>
                             </div>
