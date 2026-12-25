@@ -18,7 +18,13 @@ import {
   updateOrgSchema,
 } from '@shared/validation';
 import type { AppVariables, Env } from '../types';
-import { hasRole, requireAuth, requireOrgRole } from '../lib/auth';
+import {
+  capRoleByApiKey,
+  hasRole,
+  isOrgAllowedForApiKey,
+  requireAuth,
+  requireOrgRole,
+} from '../lib/auth';
 import { amountInAccountCurrency, loadAccountsMap, loadOrgRateMap } from '../lib/balance';
 import { generateId, generateToken } from '../lib/crypto';
 import {
@@ -147,13 +153,23 @@ orgRoutes.post('/invites/:token/accept', requireAuth, async (c) => {
 // List organizations (Personal + Groups with member_previews & ledger_count)
 orgRoutes.get('/orgs', requireAuth, async (c) => {
   const user = c.get('user');
-  const organizations = await listUserOrganizations(c.env, user.id);
+  const apiKey = c.get('apiKey');
+  const allOrgs = await listUserOrganizations(c.env, user.id);
+  const organizations = apiKey
+    ? allOrgs
+        .filter((o) => isOrgAllowedForApiKey(o.id, apiKey))
+        .map((o) => ({ ...o, role: o.role ? capRoleByApiKey(o.role, apiKey) : o.role }))
+    : allOrgs;
   return c.json({ organizations });
 });
 
 // Create group organization (optionally pulling selected friends directly into the new group!)
 orgRoutes.post('/orgs', requireAuth, async (c) => {
   const user = c.get('user');
+  const apiKey = c.get('apiKey');
+  if (apiKey && (apiKey.permission !== 'admin' || apiKey.allowedOrgIds !== null)) {
+    return c.json({ error: '仅全局管理权限密钥可创建新分组' }, 403);
+  }
   const body = await c.req.json().catch(() => null);
   const parsed = createOrgSchema.safeParse(body);
   if (!parsed.success) {

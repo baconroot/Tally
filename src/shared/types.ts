@@ -1,5 +1,18 @@
 export type OrgRole = 'owner' | 'admin' | 'member' | 'viewer';
 export type OrgKind = 'personal' | 'group';
+export type ApiKeyPermission = 'read' | 'write' | 'admin';
+
+export interface ApiKeyItem {
+  id: string;
+  name: string;
+  key_prefix: string;
+  permission: ApiKeyPermission;
+  allowed_org_ids: string[] | null;
+  expires_at: string | null;
+  last_used_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+}
 
 export type AccountType =
   | 'cash'

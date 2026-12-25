@@ -22,6 +22,34 @@
 - **资产与清算**：多币种账户管理与余额校准；多人分组内置**垫付报销核销**与**均摊 / 按额 / 按比例分摊平账**，自动计算最少转账次数。
 - **统计报表**：按月 / 按年查看收支柱状图、分类环形图、净资产趋势、成员支出排行与多币种汇总。
 - **实时同步与备份**：通过 Durable Objects WebSocket 实现多端毫秒级同步与在线状态；支持 CSV 导入导出、周期自动记账（Cron）、操作日志、回收站恢复与 R2 云端快照备份。
+- **API 密钥、CLI 与 MCP**：支持在「设置 → API 密钥与 MCP」签发细粒度密钥（只读 / 记账读写 / 完全管理，可限定空间与有效期），直接接入云端 MCP（`https://tally.baconroot.com/api/mcp`）或使用内置 `tally` CLI 让 AI Agent 直接记账与查账。
+
+## CLI 与 MCP 接入
+
+在网页端「设置 → API 密钥与 MCP」生成 `tly_live_...` 密钥后：
+
+```json
+{
+  "mcpServers": {
+    "tally": {
+      "url": "https://tally.baconroot.com/api/mcp",
+      "headers": {
+        "Authorization": "Bearer tly_live_xxxxxxxx"
+      }
+    }
+  }
+}
+```
+
+命令行使用：
+
+```bash
+cd cli && npm link
+tally login --key "tly_live_xxxxxxxx"
+tally spaces
+tally add expense 38.5 -c 餐饮 -a 微信零钱 -n "午饭"
+tally stats --month 2026-12 --json
+```
 
 ## 本地运行
 

@@ -1,0 +1,16 @@
+{
+  "name": "@baconroot/tally-cli",
+  "version": "1.0.0",
+  "description": "Official CLI & stdio MCP bridge for Tally personal and collaborative bookkeeping",
+  "type": "module",
+  "bin": {
+    "tally": "./bin/tally.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "files": [
+    "bin/tally.mjs"
+  ],
+  "license": "MIT"
+}

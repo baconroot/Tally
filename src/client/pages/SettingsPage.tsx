@@ -14,6 +14,7 @@ import {
   Edit,
   ExchangeOne,
   History,
+  Key,
   Left,
   Logout,
   NotebookOne,
@@ -43,6 +44,7 @@ import { useReimbursePrefs } from '@client/lib/prefs';
 import { useAuth } from '@client/contexts/AuthContext';
 import { type TxTemplate, useOrg } from '@client/contexts/OrgContext';
 import { type ThemeMode, useTheme } from '@client/contexts/ThemeContext';
+import { ApiKeysPanel } from '@client/components/ApiKeysPanel';
 import {
   CategoryEditorModal,
   CategoryListBody,
@@ -61,6 +63,7 @@ import type { AssetsTab } from './AssetsPage';
 
 type SettingsSection =
   | 'sync'
+  | 'apikeys'
   | 'import'
   | 'export'
   | 'recurring'
@@ -85,6 +88,7 @@ const ROLE_LABELS: Record<OrgRole, string> = {
 
 const SECTION_TITLES: Record<SettingsSection, string> = {
   sync: 'Cloudflare 云同步与备份',
+  apikeys: 'API 密钥与 MCP',
   import: '账单导入',
   export: '账单导出',
   recurring: '周期管理',
@@ -760,6 +764,11 @@ export function SettingsPage({
           )}
         </div>
       );
+    }
+
+    // 1.5 API KEYS & MCP
+    if (activeSection === 'apikeys') {
+      return <ApiKeysPanel />;
     }
 
     // 2. BILL IMPORT (Matches 账单导入 - Closed-loop CSV Import!)
@@ -1986,8 +1995,8 @@ export function SettingsPage({
             </button>
           </div>
 
-          {/* Group 1: Cloud Sync */}
-          <div className="icost-card overflow-hidden">
+          {/* Group 1: Cloud Sync & Developer API / MCP */}
+          <div className="icost-card icost-inset-list-icon overflow-hidden">
             <SettingsMenuRow
               icon={<CloudStorage theme="outline" size="14" strokeWidth={3.5} />}
               iconBg="#3A3A3C"
@@ -1995,6 +2004,13 @@ export function SettingsPage({
               value={wsConnected ? '已开启' : undefined}
               active={activeSection === 'sync'}
               onClick={() => openSection('sync')}
+            />
+            <SettingsMenuRow
+              icon={<Key theme="outline" size="14" strokeWidth={3.5} />}
+              iconBg="#4F46E5"
+              label="API 密钥与 MCP"
+              active={activeSection === 'apikeys'}
+              onClick={() => openSection('apikeys')}
             />
           </div>
 

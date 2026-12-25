@@ -1,4 +1,4 @@
-import type { OrgRole, User } from '@shared/types';
+import type { ApiKeyPermission, OrgRole, User } from '@shared/types';
 
 export interface Env {
   DB: D1Database;
@@ -12,9 +12,18 @@ export interface Env {
   RESEND_FROM_EMAIL?: string;
 }
 
+export interface ApiKeyAuthContext {
+  id: string;
+  name: string;
+  permission: ApiKeyPermission;
+  allowedOrgIds: string[] | null;
+}
+
 export interface AppVariables {
   user: User;
   sessionToken: string;
+  authType?: 'session' | 'api_key';
+  apiKey?: ApiKeyAuthContext;
   orgRole?: OrgRole;
   orgId?: string;
 }

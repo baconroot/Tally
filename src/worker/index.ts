@@ -12,6 +12,8 @@ import txRoutes from './routes/transactions';
 import statsRoutes from './routes/stats';
 import attachmentRoutes from './routes/attachments';
 import friendRoutes from './routes/friends';
+import apiKeyRoutes from './routes/apiKeys';
+import { createMcpRoutes } from './routes/mcp';
 
 export { OrgSyncRoom } from './durable/OrgSyncRoom';
 
@@ -34,6 +36,11 @@ app.route('/api', txRoutes);
 app.route('/api', statsRoutes);
 app.route('/api', attachmentRoutes);
 app.route('/api', friendRoutes);
+app.route('/api', apiKeyRoutes);
+app.route(
+  '/api',
+  createMcpRoutes((req, env, ctx) => Promise.resolve(app.fetch(req, env, ctx)))
+);
 
 // WebSocket endpoint routed to per-organization Durable Object
 app.get('/ws/orgs/:orgId', async (c) => {

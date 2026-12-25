@@ -5,9 +5,11 @@ import type { User } from '@shared/types';
 import { loginSchema, registerSchema, sendCodeSchema } from '@shared/validation';
 import type { AppVariables, Env } from '../types';
 import {
+  capRoleByApiKey,
   clearSessionCookie,
   createSession,
   destroySession,
+  isOrgAllowedForApiKey,
   requireAuth,
   SESSION_COOKIE_NAME,
   setSessionCookie,
@@ -338,12 +340,34 @@ authRoutes.post('/logout', async (c) => {
 
 authRoutes.get('/me', requireAuth, async (c) => {
   const user = c.get('user');
+  const apiKey = c.get('apiKey');
   await ensurePersonalSpace(c.env, { id: user.id, name: user.name });
-  const organizations = await listUserOrganizations(c.env, user.id);
-  return c.json({ user, organizations });
+  const allOrgs = await listUserOrganizations(c.env, user.id);
+  const organizations = apiKey
+    ? allOrgs
+        .filter((o) => isOrgAllowedForApiKey(o.id, apiKey))
+        .map((o) => ({ ...o, role: o.role ? capRoleByApiKey(o.role, apiKey) : o.role }))
+    : allOrgs;
+  return c.json({
+    user,
+    organizations,
+    ...(apiKey
+      ? {
+          apiKey: {
+            id: apiKey.id,
+            name: apiKey.name,
+            permission: apiKey.permission,
+            allowed_org_ids: apiKey.allowedOrgIds,
+          },
+        }
+      : {}),
+  });
 });
 
 authRoutes.patch('/me', requireAuth, async (c) => {
+  if (c.get('authType') === 'api_key') {
+    return c.json({ error: '请通过网页端修改个人资料' }, 403);
+  }
   const user = c.get('user');
   const body = (await c.req.json().catch(() => ({}))) as {
     name?: string;
